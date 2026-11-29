@@ -48,6 +48,10 @@ namespace opentuner
         byte I2C_Status = 0;
         public bool Running = true;
 
+        // for the log when the start fails (#272): the step in hand and what the last failed transfer said
+        string start_step = "";
+        string transfer_error = "";
+
         // we only have 1 port on picotuner for control (old FTDI AC Port)
 
         // high byte
@@ -143,6 +147,7 @@ namespace opentuner
                 else
                 {
                     Log.Information("EndPointError: " + error.ToString());
+                    transfer_error = "read: " + error.ToString();
                     return 1;
                 }
 
@@ -158,6 +163,7 @@ namespace opentuner
             if (QueueTimeoutFlag == true)
             {
                 Log.Information("Queue Timout Error");
+                transfer_error = "read: " + TotalBytesRead + " of " + BytesToRead + " bytes";
                 return 1;
             }
             else
@@ -185,6 +191,7 @@ namespace opentuner
                 Log.Information("Error: " + error.ToString());
                 Log.Information("Send: " + NumBytesToSend.ToString());
                 Log.Information("Sent: " + NumBytesSent.ToString());
+                transfer_error = "write: " + error.ToString() + ", " + NumBytesSent + " of " + NumBytesToSend + " bytes";
                 return 1;   // error   calling function can check NumBytesSent to see how many got sent
             }
             else
@@ -220,6 +227,7 @@ namespace opentuner
             Log.Information(i2cEndPointWriter.ToString());
 
             /***** Synchronize the MPSSE interface by sending bad command 0xAA *****/
+            start_step = "synchronise";
             NumBytesToSend = 0;
             MPSSEbuffer[NumBytesToSend++] = 0xAA;
             I2C_Status = Send_Data_i2c(NumBytesToSend);
@@ -235,9 +243,11 @@ namespace opentuner
             }
             else
             {
+                transfer_error = "answer " + InputBuffer2[0].ToString("X2") + " " + InputBuffer2[1].ToString("X2") + " instead of FA AA";
                 return 1;            //error();
             }
 
+            start_step = "interface setup";
 
             NumBytesToSend = 0;
 
@@ -959,10 +969,24 @@ namespace opentuner
             }
             Log.Information("TS1 Endpoint Reader : " + ts1EndPointReader.EndpointInfo.ToString());//EndpointAddress.ToString("X"));
 
+            start_step = "";
+            transfer_error = "";
+
             err = ftdi_set_mpsse_mode(null);
             if (err == 0) err = ftdi_set_ftdi_io(null);
             if (err == 0) ReadFirmwareVersion();   // only information, never stops the connect
-            if (err == 0) err = ftdi_nim_reset();
+            if (err == 0)
+            {
+                start_step = "NIM reset";
+                transfer_error = "";
+                err = ftdi_nim_reset();
+            }
+
+            if (err != 0)
+            {
+                Log.Warning("PicoTuner at {Port}: start failed at step '{Step}' ({Detail})", Port, start_step, transfer_error);
+                hw_close();   // the device is given back, else it stays "in use" until OpenTuner is closed (#272)
+            }
 
             return err;
         }
@@ -975,6 +999,11 @@ namespace opentuner
             i2c_pt_device?.Close();
             i2c_pt_device = null;
             ts_pt_device = null;
+            // nothing is written to a device which was given back (Close() of a source which did not start)
+            i2cEndPointWriter = null;
+            i2cEndPointReader = null;
+            ts1EndPointReader = null;
+            ts2EndPointReader = null;
             Port = "";
 
             // Free usb resources.
