@@ -192,7 +192,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             sigs = new signal(list_lock);
             sigs.ExternalSource = setup.External;
             sigs.OverpowerExternal = setup.Overpower;
-            sigs.FineCentre = setup.Mode == SpectrumSetup.IioDevice;
+            sigs.AdiPluto = setup.Mode == SpectrumSetup.IioDevice;
             web_socket.callback += drawspectrum;
             web_socket.ConnectionStatusChanged += Web_socket_ConnectionStatusChanged;
             sigs.debug += debug;
@@ -873,7 +873,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             {
                 sigs.ExternalSource = setup.External;
                 sigs.OverpowerExternal = setup.Overpower;
-                sigs.FineCentre = setup.Mode == SpectrumSetup.IioDevice;
+                sigs.AdiPluto = setup.Mode == SpectrumSetup.IioDevice;
             }
             if (same_source)
                 return;

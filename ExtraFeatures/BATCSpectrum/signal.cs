@@ -20,8 +20,11 @@ namespace opentuner
         // The BATC server keeps the original behaviour.
         public bool ExternalSource;
         public bool OverpowerExternal;
-        // ADI Pluto: the frequency of a signal from its interpolated flanks, see FlankCentre (#274)
-        public bool FineCentre;
+        // the source is the ADI Pluto: it has its own frequency correction, see FrequencyAt (#274)
+        public bool AdiPluto;
+
+        // BATC and ADI Pluto: the frequency of a signal from its interpolated flanks, see FlankCentre (#274)
+        private bool FineCentre => !ExternalSource || AdiPluto;
 
         // another source: nothing known of the beacon and the signals of the old one
         public void ResetSignals()
@@ -257,20 +260,47 @@ namespace opentuner
 
         // The BATC server sends the bins 51 to 972 of an FFT of an AirSpy (10 MS/s, 1024 points, centre 745 MHz IF), so its raster is
         // known: value 461 is at 10495 MHz, 10/1024 MHz per value. The formula "10490.5 + (value + 1) / 922 * 9" (BATC web page) is
-        // 4 to 12 kHz off from it. The remaining offset is measured with a GPSDO referenced receiver and own transmissions (#274).
+        // 4 to 12 kHz off from it.
         private const double BatcCentreValue = 461;
         private const double BatcCentreMHz = 10495.0;
         private const double BatcValueWidthMHz = 10.0 / 1024.0;
-        private const double BatcOffsetMHz = 0.002;
+
+        // What is left between the frequency of a signal from its flanks and its real one, measured with own transmissions
+        // (transmitter, LNB and receiver GPSDO referenced) on the channels 1, 25 and 27 (#274). In between the correction is
+        // interpolated, outside it stays at the first / last value. The cause is not known.
+        private static readonly double[] CorrectionAtMHz = { 10492.75, 10498.75, 10499.25 };
+        private static readonly double[] BatcCorrectionKHz = { 0.0, 0.0, 1.0 };
+        private static readonly double[] PlutoCorrectionKHz = { 0.0, 0.0, 2.0 };
 
         // Frequency in MHz of a place in the spectrum (position in the frame, fractions allowed). An external source builds its
-        // frames with the formula itself, so it keeps it.
+        // frames with the formula itself, so it keeps it. BATC and ADI Pluto get their correction on top.
         public double FrequencyAt(double position, int length)
         {
             if (ExternalSource)
-                return start_freq + ((position + 1) / length) * 9.0;
+            {
+                double frequency = start_freq + ((position + 1) / length) * 9.0;
+                return AdiPluto ? Corrected(frequency, PlutoCorrectionKHz) : frequency;
+            }
 
-            return BatcCentreMHz + (position - BatcCentreValue) * BatcValueWidthMHz + BatcOffsetMHz;
+            return Corrected(BatcCentreMHz + (position - BatcCentreValue) * BatcValueWidthMHz, BatcCorrectionKHz);
+        }
+
+        private static double Corrected(double frequency, double[] correction_khz)
+        {
+            int next = 0;
+            while (next < CorrectionAtMHz.Length && CorrectionAtMHz[next] < frequency)
+                next++;
+
+            double khz;
+            if (next == 0)
+                khz = correction_khz[0];
+            else if (next == CorrectionAtMHz.Length)
+                khz = correction_khz[next - 1];
+            else
+                khz = correction_khz[next - 1] + (correction_khz[next] - correction_khz[next - 1])
+                      * (frequency - CorrectionAtMHz[next - 1]) / (CorrectionAtMHz[next] - CorrectionAtMHz[next - 1]);
+
+            return frequency + khz / 1000.0;
         }
 
         public static bool IsBeacon(double frequency)
@@ -773,7 +803,7 @@ namespace opentuner
             return track.cls;
         }
 
-        // ---- Centre of a signal from its flanks (ADI Pluto, #274) ---------------------------------------------
+        // ---- Centre of a signal from its flanks (BATC and ADI Pluto, #274) ------------------------------------
         // The edges used above are whole values, so their middle moves in steps of half a value (4.9 kHz).
         private const double MaxCentreShift = 2.0;       // in values
         private const int WideFromValues = 8;
