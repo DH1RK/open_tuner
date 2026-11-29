@@ -192,6 +192,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             sigs = new signal(list_lock);
             sigs.ExternalSource = setup.External;
             sigs.OverpowerExternal = setup.Overpower;
+            sigs.FineCentre = setup.Mode == SpectrumSetup.IioDevice;
             web_socket.callback += drawspectrum;
             web_socket.ConnectionStatusChanged += Web_socket_ConnectionStatusChanged;
             sigs.debug += debug;
@@ -227,7 +228,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             tmp.DrawString("Manual tuning: right click on the bandplan bars below", new Font("Segoe UI Semibold", 10), Brushes.Gray, new PointF(10, 50));
 
             // keep the bandplan visible and clickable without spectrum data
-            tmp.DrawImage(bmp2, 0, height - bandplan_height);
+            tmp.DrawImage(bmp2, (int)Math.Round(RasterShiftPixels), height - bandplan_height);
             DrawSetupLabel();
             UpdateDrawing();
         }
@@ -662,6 +663,13 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         }
 
 
+        // Value i of an external source is start + (i + 1) * 9 / 922 MHz (signal.FrequencyAt) and is drawn at place i, so a
+        // frequency stands one value left of the linear raster of the grid, the bandplan and the receiver blocks (#274).
+        // The raster of the BATC server is less than half a value off, it stays as it is.
+        private double RasterShiftValues => setup != null && setup.External ? -1.0 : 0.0;
+
+        private float RasterShiftPixels => (float)(RasterShiftValues * _spectrum.Width / 922.0);
+
         // quicktune functions
         private void drawspectrum_bandplan()
         {
@@ -862,8 +870,11 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             setup = new_setup;
             SetRangeDb(spectrumSettings.RangeFor(setup.Mode));      // the range of the source that is shown (#241)
             if (sigs != null)
+            {
                 sigs.ExternalSource = setup.External;
                 sigs.OverpowerExternal = setup.Overpower;
+                sigs.FineCentre = setup.Mode == SpectrumSetup.IioDevice;
+            }
             if (same_source)
                 return;
 
@@ -1038,7 +1049,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 {
                     for (int mhz = (int)Math.Ceiling(start_freq); mhz < start_freq + 9.0; mhz++)
                     {
-                        float x = (float)((mhz - start_freq) / 9.0 * spectrum_w);
+                        float x = (float)((mhz - start_freq) / 9.0 * spectrum_w) + RasterShiftPixels;
                         tmp.DrawLine(grid_pen, x, 0, x, height);
                         tmp.DrawString(mhz.ToString(), label_font, Brushes.LightGray, new PointF(x, 1), label_format);
                     }
@@ -1065,7 +1076,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 tmp.DrawLines(envelope_pen, points.Skip(1).Take(points.Length - 2).ToArray());
             }
 
-            tmp.DrawImage(bmp2, 0, height - bandplan_height); //bandplan
+            tmp.DrawImage(bmp2, (int)Math.Round(RasterShiftPixels), height - bandplan_height); //bandplan
 
             y = 0;
 
@@ -1228,7 +1239,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             float bin = X / spectrum_wScale;
             int rx = Math.Min(determine_rx(Y), _tuners - 1);
 
-            double freq_mhz = start_freq + ((bin + 1) / 922.0) * 9.0;   // same as detect_signals
+            double freq_mhz = sigs.FrequencyAt(bin, 922);   // same as detect_signals
             uint signal_sr = 0;
 
             try
@@ -1278,7 +1289,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 return;
 
             // a frequency or width that does not fit the 9 MHz of the spectrum (a terrestrial band, an IF) cannot be drawn
-            double block_position = ((freq_khz / 1000.0 - start_freq) / 9.0) * 922.0;
+            double block_position = ((freq_khz / 1000.0 - start_freq) / 9.0) * 922.0 + RasterShiftValues;
             double block_width = sr_ks / 1000.0 / 9.0 * 922.0 * width_factor;
             if (block_position < short.MinValue || block_position > short.MaxValue || block_width > short.MaxValue)
                 return;
@@ -1456,9 +1467,10 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
             int n = 0;
             int found = -1;
+            int bandplan_x = x - (int)Math.Round(RasterShiftPixels);   // the bandplan is drawn shifted by this
             foreach (Rectangle ch in channels)
             {
-                if (x >= ch.Location.X & x <= ch.Location.X + ch.Width)
+                if (bandplan_x >= ch.Location.X & bandplan_x <= ch.Location.X + ch.Width)
                 {
                     if (y - bandplan_top >= ch.Location.Y - (ch.Height / 2) + 3 & y - bandplan_top <= ch.Location.Y + (ch.Height / 2) + 3)
                     {

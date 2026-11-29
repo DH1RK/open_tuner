@@ -20,6 +20,8 @@ namespace opentuner
         // The BATC server keeps the original behaviour.
         public bool ExternalSource;
         public bool OverpowerExternal;
+        // ADI Pluto: the frequency of a signal from its interpolated flanks, see FlankCentre (#274)
+        public bool FineCentre;
 
         // another source: nothing known of the beacon and the signals of the old one
         public void ResetSignals()
@@ -251,6 +253,24 @@ namespace opentuner
                 this.frequency = frequency;
                 this.sr = sr;
             }
+        }
+
+        // The BATC server sends the bins 51 to 972 of an FFT of an AirSpy (10 MS/s, 1024 points, centre 745 MHz IF), so its raster is
+        // known: value 461 is at 10495 MHz, 10/1024 MHz per value. The formula "10490.5 + (value + 1) / 922 * 9" (BATC web page) is
+        // 4 to 12 kHz off from it. The remaining offset is measured with a GPSDO referenced receiver and own transmissions (#274).
+        private const double BatcCentreValue = 461;
+        private const double BatcCentreMHz = 10495.0;
+        private const double BatcValueWidthMHz = 10.0 / 1024.0;
+        private const double BatcOffsetMHz = 0.002;
+
+        // Frequency in MHz of a place in the spectrum (position in the frame, fractions allowed). An external source builds its
+        // frames with the formula itself, so it keeps it.
+        public double FrequencyAt(double position, int length)
+        {
+            if (ExternalSource)
+                return start_freq + ((position + 1) / length) * 9.0;
+
+            return BatcCentreMHz + (position - BatcCentreValue) * BatcValueWidthMHz + BatcOffsetMHz;
         }
 
         public static bool IsBeacon(double frequency)
@@ -515,7 +535,7 @@ namespace opentuner
                             // Log.Information("Strength:" + strength_signal.ToString());
                             mid_signal = Convert.ToSingle(start_signal + ((end_signal - start_signal) / 2.0));
 
-                            signal_freq = Convert.ToDouble(start_freq + (((mid_signal + 1) / (fft_data.Length)) * 9.0));
+                            signal_freq = FrequencyAt(mid_signal, fft_data.Length);
 
                             // narrow signals: half-power width in linear power, averaged over the frames;
                             // everything wider keeps the old measure (plenty of bins there)
@@ -532,7 +552,9 @@ namespace opentuner
                                 {
                                     // the BATC server: the beacon is what is wider than 1 MS below 10492 MHz
                                     beacon_strength = strength_signal;
-                                    signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, signal_freq, signal_bw, false, float.NaN));
+                                    // the beacon has its nominal frequency: its measured centre does not fit the other signals (#274)
+                                    double shown_freq = IsBeacon(signal_freq) ? BeaconMHz : signal_freq;
+                                    signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, shown_freq, signal_bw, false, float.NaN));
                                 }
                                 else if (ExternalSource && signal_freq < BeaconLimitMHz)
                                 {
@@ -550,7 +572,16 @@ namespace opentuner
                                     if (isOverPower(beacon_strength, strength_signal, signal_bw))
                                         overpower = true;
 
-                                    signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, signal_freq, signal_bw, overpower, CalcDbb(strength_signal)));
+                                    double shown_freq = signal_freq;
+                                    if (FineCentre)
+                                    {
+                                        double centre = FlankCentre(fft_data, start_signal, end_signal, noise_level);
+                                        // far from the middle of the edges: not one symmetric signal, the middle stays
+                                        if (!double.IsNaN(centre) && Math.Abs(centre - mid_signal) <= MaxCentreShift)
+                                            shown_freq = SmoothedCentre(FrequencyAt(centre, fft_data.Length));
+                                    }
+
+                                    signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, shown_freq, signal_bw, overpower, CalcDbb(strength_signal)));
                                 }
                             }
 
@@ -742,11 +773,93 @@ namespace opentuner
             return track.cls;
         }
 
+        // ---- Centre of a signal from its flanks (ADI Pluto, #274) ---------------------------------------------
+        // The edges used above are whole values, so their middle moves in steps of half a value (4.9 kHz).
+        private const double MaxCentreShift = 2.0;       // in values
+        private const int WideFromValues = 8;
+        private readonly List<WidthTrack> centre_tracks = new List<WidthTrack>();     // only freq is used
+
+        // Place in the frame (fraction of a value) half way between the points where the two flanks of the signal
+        // [start, stop] cross half of its power, interpolated between the values. NaN if there are no such points.
+        private static double FlankCentre(UInt16[] fft, int start, int stop, int noise_units)
+        {
+            start = Math.Max(0, start);
+            stop = Math.Min(fft.Length - 1, stop);
+            if (stop <= start)
+                return double.NaN;
+
+            double Power(int i) => Math.Max(0, Math.Pow(10.0, (fft[i] - noise_units) / DbbUnitsPerDb / 10.0) - 1);
+
+            int peak = start;
+            for (int i = start + 1; i <= stop; i++)
+                if (fft[i] > fft[peak])
+                    peak = i;
+
+            // the top: of a wide signal the mean of its middle, of a narrow one its peak
+            double top = Power(peak);
+            if (stop - start >= WideFromValues)
+            {
+                int first = start + (int)(0.3 * (stop - start));
+                int last = start + (int)(0.7 * (stop - start));
+                double sum = 0;
+                for (int i = first; i <= last; i++)
+                    sum += Power(i);
+                top = sum / (last - first + 1);
+            }
+
+            double level = 0.5 * top;
+            if (level <= 0)
+                return double.NaN;
+
+            int left = peak;
+            while (left > 0 && Power(left) >= level)
+                left--;
+            int right = peak;
+            while (right < fft.Length - 1 && Power(right) >= level)
+                right++;
+            if (Power(left) >= level || Power(right) >= level)
+                return double.NaN;
+
+            double left_edge = left + (level - Power(left)) / (Power(left + 1) - Power(left));
+            double right_edge = right - (level - Power(right)) / (Power(right - 1) - Power(right));
+            return (left_edge + right_edge) / 2.0;
+        }
+
+        // the frequency of a signal averaged over the frames, so the label stands still
+        private double SmoothedCentre(double frequency)
+        {
+            WidthTrack track = null;
+            double best = TrackMatchMHz;
+            foreach (var candidate in centre_tracks)
+            {
+                double distance = Math.Abs(candidate.freq - frequency);
+                if (distance < best)
+                {
+                    best = distance;
+                    track = candidate;
+                }
+            }
+
+            if (track == null)
+            {
+                track = new WidthTrack { freq = frequency };
+                centre_tracks.Add(track);
+            }
+            else
+            {
+                track.freq += WidthSmoothing * (frequency - track.freq);
+            }
+
+            track.seen = true;
+            return track.freq;
+        }
+
         // Called once per frame after all signals were measured: forget signals that are gone.
         private void AgeWidthTracks()
         {
             AgeTracks(width_tracks);
             AgeTracks(wide_tracks);
+            AgeTracks(centre_tracks);
         }
 
         private static void AgeTracks(List<WidthTrack> tracks)
