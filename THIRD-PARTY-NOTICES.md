@@ -69,6 +69,20 @@ If the user switches "Translate" on in the Wideband Chat, the text of the chat m
 | Vortice.Mathematics | 2.1.1 | MIT | https://github.com/amerkoleci/Vortice.Mathematics |
 | Vortice.D3DCompiler, Vortice.Direct2D1, Vortice.Direct3D11, Vortice.DirectComposition, Vortice.DirectX, Vortice.DXGI, Vortice.MediaFoundation, Vortice.XAudio2 | 3.8.3 | MIT | https://github.com/amerkoleci/Vortice.Windows |
 
+## Stream Deck plugin
+
+The plugin file `com.dh1rk.opentuner.streamDeckPlugin` in the zip has these npm packages built into its `plugin.js`
+(versions of `StreamDeckPlugin/package-lock.json`):
+
+| Package | Version | License | Project |
+|---|---|---|---|
+| @elgato/streamdeck | 3.0.4 | MIT | https://github.com/elgatosf/streamdeck |
+| @elgato/utils | 0.6.2 | MIT | https://github.com/elgatosf/streamdeck/tree/main/packages/utils |
+| @elgato/schemas | 0.6.0 | MIT | https://github.com/elgatosf/streamdeck/tree/main/packages/schemas |
+| ws | 8.22.1 | MIT | https://github.com/websockets/ws |
+| zod | 3.25.76 | MIT | https://github.com/colinhacks/zod |
+| tslib | 2.8.1 | 0BSD | https://github.com/microsoft/tslib |
+
 The full texts of the licenses are in the folder `licenses\` of the release zip (also in the repository): `lgpl-2.1.txt`,
 `lgpl-3.0.txt`, `gpl-2.0.txt`, `Apache-2.0.txt`, `BSD-3-Clause-zstd.txt`, and the FTDI terms `FTDI-driver-licence-terms.txt`; the GPL-3.0 is
 `LICENSE` in the root, the MIT license is below. They are the texts of https://www.gnu.org/licenses/ and
@@ -87,6 +101,10 @@ Apache-2.0 packages (Serilog) bring no NOTICE file that has to be repeated here.
 - SharpGen.Runtime (incl. COM): (c) 2010-2017 Alexandre Mutel, 2017-2023 Jeremy Koritzinsky, 2023-2024 Amer Koleci
 - SocketIOClient (incl. Common, Serializer): HeroWong
 - Vortice.* (incl. Vortice.Mathematics): Copyright (c) Amer Koleci and Contributors
+- @elgato/streamdeck, @elgato/utils, @elgato/schemas: Copyright (c) Corsair Memory Inc.
+- ws: Copyright (c) 2011 Einar Otto Stangvik, Copyright (c) 2013 Arnout Kazemier and contributors,
+  Copyright (c) 2016 Luigi Pinca and contributors
+- zod: Copyright (c) 2025 Colin McDonnell
 
 ## The MIT License
 
