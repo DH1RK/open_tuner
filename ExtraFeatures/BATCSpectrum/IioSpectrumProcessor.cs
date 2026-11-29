@@ -208,8 +208,10 @@ namespace opentuner
                 if (Math.Abs(off) > usable_mhz || Math.Abs(off) > span_mhz / 2)
                     continue;
 
-                double x0 = ((off - bin_w / 2) / span_mhz + 0.5) * fft_size;
-                double x1 = ((off + bin_w / 2) / span_mhz + 0.5) * fft_size;
+                // FFT bin k is centred at index k and reaches from k - 0.5 to k + 0.5, hence the + 0.5 (without it a signal
+                // shows half an FFT bin, 2 kHz, too high, #274)
+                double x0 = ((off - bin_w / 2) / span_mhz + 0.5) * fft_size + 0.5;
+                double x1 = ((off + bin_w / 2) / span_mhz + 0.5) * fft_size + 0.5;
                 int a = Math.Max((int)Math.Floor(x0), 0);
                 int b = Math.Min(Math.Max((int)Math.Ceiling(x1) - 1, a), fft_size - 1);
                 if (a > b)
