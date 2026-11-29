@@ -13,6 +13,32 @@ the FFmpeg shared libraries (folder `ffmpeg\` next to `opentuner.exe`), the VLC 
 If OpenTuner shows the playback setup dialog at the first start (the default paths point to folders
 that only exist on the developer's PC), choose "Skip for now": the files of the zip are used then.
 
+## First start, also of a new version
+
+Set OpenTuner up completely **before the first Connect**: several settings of the source are only read at connect, and
+there is no disconnect.
+
+1. Unpack the zip into a new, empty folder. To keep your values, copy the folder `settings\` of the old version next to
+   `opentuner.exe`.
+2. Start `opentuner.exe`. If you copied the settings and **Connect the source at start** was on, OpenTuner connects at
+   once: switch it off in **Main Settings**, close and start again.
+3. On the start page choose the source and tick the **Extra Features** you use (spectrum, chat, ...); their settings can
+   only be opened when they are ticked.
+4. Check **Main Settings**. With copied settings, the paths for snapshots and videos may still point into the old folder:
+   empty them to use `Screenshots\` and `Videos\` of the new folder (from the next start on).
+5. Source *Minitiouner Variant*, only if you want to set the order of the tuners, the instance of a device or the aux
+   chip of a MiniTiouner Pro: plug in all devices, close other OpenTuner instances, set the table in **Hardware Info**
+   and press **Save table**. Without an entry a device is used as `auto`.
+6. Then set **Source Settings** (one dialog per board, with the boards plugged in) and the settings of the Extra Features,
+   for example **BATC Spectrum Settings** and **Wideband Chat Settings**.
+7. Close OpenTuner, start it again and check your settings. Settings marked "after restart" take effect now.
+8. Press **Connect**. If everything works, you can switch **Connect the source at start** on.
+
+When settings are saved: a settings window saves at **OK**, the board table at **Save table**. The choices on the start
+page and the window position are saved when OpenTuner closes, unless **Do not save settings when closing** is on.
+
+With several instances (`--instance 2` and so on) every instance has its own settings files: check each of them.
+
 ## Optional: another libmpv build
 
 The MPV player uses the `libmpv-2.dll` next to `opentuner.exe` (it is in the zip) as long as

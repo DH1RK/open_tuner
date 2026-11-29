@@ -1593,7 +1593,7 @@ namespace opentuner.MediaSources.Minitiouner
 
             if (err != 0)
             {
-                Log.Information("Main: Error: FTDI Failed " + err.ToString());
+                Log.Warning("Connect: {Interface} could not be started (error {Error})", hardware_interface.GetName, err);
                 hardware_connected = false;
                 return;
             }

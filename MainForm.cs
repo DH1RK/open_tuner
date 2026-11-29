@@ -362,6 +362,7 @@ namespace opentuner
 
             BuildMuteAllButton();
             DarkTheme.Apply(this, menuStrip1);
+            DarkTheme.DarkScrollBars(PropertiesPage);   // the page of the first board scrolls itself; further boards have their own panel (#272)
 
             Application.AddMessageFilter(this);
 
