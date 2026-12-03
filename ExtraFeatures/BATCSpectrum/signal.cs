@@ -491,7 +491,7 @@ namespace opentuner
                 int j;
 
                 int noise_level = 11000;
-                int signal_threshold = 16000;
+                int signal_threshold = SignalThresholdUnits;
 
                 // external source: beacon level from the fixed place; below the signal threshold there is no beacon (no dBb, no overpower)
                 if (ExternalSource)
@@ -569,7 +569,11 @@ namespace opentuner
 
                             // narrow signals: half-power width in linear power, averaged over the frames;
                             // everything wider keeps the old measure (plenty of bins there)
-                            float narrow_sr = NarrowSymbolrate(signal_freq, MeasureFwhmMHz(fft_data, start_signal - 5, end_signal + 5));
+                            // a top that is already wider than a narrow signal can be is never measured as one (#279)
+                            double top_width_mhz = (end_signal - start_signal) * (9.0 / fft_data.Length);
+                            float narrow_sr = top_width_mhz > NarrowMaxTopWidthMHz
+                                ? -1f
+                                : NarrowSymbolrate(signal_freq, MeasureFwhmMHz(fft_data, start_signal - 5, end_signal + 5));
                             signal_bw = narrow_sr >= 0f
                                 ? narrow_sr
                                 : WideSymbolrate(signal_freq, (end_signal - start_signal) * (9.0 / (fft_data.Length)));
@@ -635,6 +639,9 @@ namespace opentuner
         // 8.5 .. 15 dB) and follows FWHM = sqrt(SR^2 + 10.7^2) kHz: 20 kS -> 23.1, 25 kS -> 27.1, 33 kS -> 34.7,
         // 66 kS -> 67.8 kHz measured. The width is averaged over the last frames of each signal.
         private const double FftUnitsPerDb = 4096.0;
+        private const int SignalThresholdUnits = 16000;  // a value above this belongs to a signal (detect_signals)
+        // the top (75 % of the level) of a 125 kS signal is about 0.1 MHz wide, of a 250 kS signal 0.2 MHz and more
+        private const double NarrowMaxTopWidthMHz = 0.17;
         private const double TrackMatchMHz = 0.015;      // same signal if the frequency differs by less
         private const double WidthSmoothing = 0.25;      // exponential average over the frames
         private const double ClassHysteresisMHz = 0.0006; // a class only changes when the width is this far over the border
@@ -660,7 +667,9 @@ namespace opentuner
         }
 
         // Half-power width in MHz of the signal in bins [first, last] (padded by the caller), 0 if it cannot be
-        // measured. The noise floor is the median of the bins on both sides of the signal.
+        // measured. The noise floor is the median of the bins on both sides of the signal that are below the signal
+        // threshold: with signals 0.5 MHz apart the neighbours lie in that range, and their level as noise left only
+        // the ripple of the top, which measured as 20 .. 33 kS or as no signal at all (#279).
         private static double MeasureFwhmMHz(UInt16[] fft, int first, int last)
         {
             first = Math.Max(1, first);
@@ -670,9 +679,11 @@ namespace opentuner
 
             var noise_samples = new List<double>();
             for (int i = Math.Max(0, first - 45); i <= first - 8; i++)
-                noise_samples.Add(fft[i]);
+                if (fft[i] < SignalThresholdUnits)
+                    noise_samples.Add(fft[i]);
             for (int i = last + 8; i <= Math.Min(fft.Length - 1, last + 45); i++)
-                noise_samples.Add(fft[i]);
+                if (fft[i] < SignalThresholdUnits)
+                    noise_samples.Add(fft[i]);
 
             double noise_units = 11500; // typical floor if there is nothing to measure it on
             if (noise_samples.Count >= 6)
