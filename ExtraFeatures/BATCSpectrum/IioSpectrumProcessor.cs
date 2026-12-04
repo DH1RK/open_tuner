@@ -257,52 +257,70 @@ namespace opentuner
             return data_out;
         }
 
-        // The noise floor of every bin is a low percentile of the bins around it (+-2 MHz), calculated every FloorStep bins,
-        // interpolated in between and followed over the frames.
+        // The noise floor of every bin, followed over the frames. A first estimate is a low percentile of the bins around it (+-2 MHz).
+        // That window is mostly signal next to a wide signal, and it reaches noise of a different level further away, so under a
+        // 1500 kS signal the floor made a ramp of about 0.5 dB and the centre of the signal came out 8 kHz too low (#283). So the bins
+        // more than NoiseMarginDb above the first estimate (and SignalGuardBins around them) are signal, the floor is taken from the
+        // noise close by (+-NoiseHalfBins), and under a signal it is the straight line between the noise just left and just right of it.
+        const double NoiseMarginDb = 1.0;           // the signal threshold of OpenTuner is 1.45 dB above the floor
+        const int SignalGuardBins = 5;              // 49 kHz: the feet of the flanks
+        const int NoiseHalfBins = 51;               // 0.5 MHz
+        const int NoiseMinBins = 10;                // fewer noise bins in reach: no value there, filled from the neighbours
+
         double[] UpdateLocalFloor(double[] out_db, bool[] valid)
         {
             int lo = Array.IndexOf(valid, true);
             int hi = Array.LastIndexOf(valid, true);
-            var env = new double[Bins];
             if (lo < 0)
-                return env;
+                return new double[Bins];
 
-            var win = new List<double>(2 * FloorHalfBins + 1);
-            int prev_k = -1;
-            double prev_v = 0;
-            for (int k = lo; ; k += FloorStep)
+            // first estimate: percentile of the wide window without the beacon (all bins if only the beacon is in reach)
+            double[] first = WindowFloor(out_db, lo, hi, j => !floor_excluded[j], FloorHalfBins, FloorMinWindowBins, true);
+
+            var noise = new bool[Bins];
+            int noise_count = 0;
+            // below the beacon is only the edge of the band where the receiver falls off, not noise: the floor under the beacon
+            // (where its level is read) comes from the noise above it, as with the first estimate
+            for (int j = lo; j <= hi; j++)
+                noise[j] = valid[j] && !floor_excluded[j] && StartMHz + (j + 1) * (WidthMHz / Bins) > FloorExcludeToMHz
+                           && out_db[j] <= first[j] + NoiseMarginDb;
+            var guarded = (bool[])noise.Clone();
+            for (int j = lo; j <= hi; j++)
+                if (!noise[j] && valid[j] && !floor_excluded[j])
+                    for (int g = Math.Max(lo, j - SignalGuardBins); g <= Math.Min(hi, j + SignalGuardBins); g++)
+                        guarded[g] = false;
+            for (int j = lo; j <= hi; j++)
+                if (guarded[j])
+                    noise_count++;
+
+            double[] env = first;
+            if (noise_count >= FloorMinWindowBins)
             {
-                if (k > hi)
-                    k = hi;
-
-                win.Clear();
-                for (int j = Math.Max(lo, k - FloorHalfBins); j <= Math.Min(hi, k + FloorHalfBins); j++)
-                    if (!floor_excluded[j])
-                        win.Add(out_db[j]);
-                if (win.Count < FloorMinWindowBins)     // (almost) only the beacon in reach: better than nothing
+                double[] near = WindowFloor(out_db, lo, hi, j => guarded[j], NoiseHalfBins, NoiseMinBins, false);
+                env = new double[Bins];
+                int last = -1;      // last noise bin with a value
+                for (int j = lo; j <= hi; j++)
                 {
-                    win.Clear();
-                    for (int j = Math.Max(lo, k - FloorHalfBins); j <= Math.Min(hi, k + FloorHalfBins); j++)
-                        win.Add(out_db[j]);
+                    if (!guarded[j] || double.IsNaN(near[j]))
+                        continue;
+                    if (last < 0)
+                    {
+                        for (int i = lo; i < j; i++)
+                            env[i] = near[j];
+                    }
+                    else
+                    {
+                        for (int i = last + 1; i < j; i++)
+                            env[i] = near[last] + (near[j] - near[last]) * (i - last) / (double)(j - last);
+                    }
+                    env[j] = near[j];
+                    last = j;
                 }
-                win.Sort();
-                double v = win[(int)Math.Clamp(win.Count * FloorLocalPercentile / 100.0, 0, win.Count - 1)];
-
-                if (prev_k < 0)
-                {
-                    for (int j = lo; j <= k; j++)
-                        env[j] = v;
-                }
+                if (last < 0)
+                    env = first;
                 else
-                {
-                    for (int j = prev_k + 1; j <= k; j++)
-                        env[j] = prev_v + (v - prev_v) * (j - prev_k) / (double)(k - prev_k);
-                }
-                prev_k = k;
-                prev_v = v;
-
-                if (k >= hi)
-                    break;
+                    for (int i = last + 1; i <= hi; i++)
+                        env[i] = near[last];
             }
 
             if (env_ema == null)
@@ -313,6 +331,55 @@ namespace opentuner
                     env_ema[i] += FloorFollow * (env[i] - env_ema[i]);
             }
             return env_ema;
+        }
+
+        // Low percentile (FloorLocalPercentile) of the bins counted by use within +-half_bins, calculated every FloorStep bins and
+        // interpolated in between. Fewer than min_bins in a window: all bins of the window if fallback_all, else NaN there.
+        double[] WindowFloor(double[] out_db, int lo, int hi, Func<int, bool> use, int half_bins, int min_bins, bool fallback_all)
+        {
+            var env = new double[Bins];
+            var win = new List<double>(2 * half_bins + 1);
+            int prev_k = -1;
+            double prev_v = 0;
+            for (int k = lo; ; k += FloorStep)
+            {
+                if (k > hi)
+                    k = hi;
+
+                win.Clear();
+                for (int j = Math.Max(lo, k - half_bins); j <= Math.Min(hi, k + half_bins); j++)
+                    if (use(j))
+                        win.Add(out_db[j]);
+                if (win.Count < min_bins && fallback_all)     // (almost) only the beacon in reach: better than nothing
+                {
+                    win.Clear();
+                    for (int j = Math.Max(lo, k - half_bins); j <= Math.Min(hi, k + half_bins); j++)
+                        win.Add(out_db[j]);
+                }
+                double v = double.NaN;
+                if (win.Count >= Math.Min(min_bins, 1) && (fallback_all || win.Count >= min_bins))
+                {
+                    win.Sort();
+                    v = win[(int)Math.Clamp(win.Count * FloorLocalPercentile / 100.0, 0, win.Count - 1)];
+                }
+
+                if (prev_k < 0)
+                {
+                    for (int j = lo; j <= k; j++)
+                        env[j] = v;
+                }
+                else
+                {
+                    for (int j = prev_k + 1; j <= k; j++)
+                        env[j] = double.IsNaN(prev_v) || double.IsNaN(v) ? double.NaN : prev_v + (v - prev_v) * (j - prev_k) / (double)(k - prev_k);
+                }
+                prev_k = k;
+                prev_v = v;
+
+                if (k >= hi)
+                    break;
+            }
+            return env;
         }
 
         // [1 2 1] / 4 over the neighbouring valid bins, in linear power (db is changed in place)
