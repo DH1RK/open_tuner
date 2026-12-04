@@ -267,10 +267,34 @@ namespace opentuner
 
         // What is left between the frequency of a signal from its flanks and its real one, measured with own transmissions
         // (transmitter, LNB and receiver GPSDO referenced) on the channels 1, 25 and 27 (#274). In between the correction is
-        // interpolated, outside it stays at the first / last value. The cause is not known.
+        // interpolated, outside it stays at the first / last value. The +1 kHz of BATC and the +2 kHz of the ADI Pluto on
+        // channel 27 were the tilt of the transponder edge (#280), which FlankCentre now takes out itself (and for BATC the
+        // edge of its receiver, see EqualizeBatcEdge); the table stays for later measurements.
         private static readonly double[] CorrectionAtMHz = { 10492.75, 10498.75, 10499.25 };
-        private static readonly double[] BatcCorrectionKHz = { 0.0, 0.0, 1.0 };
-        private static readonly double[] PlutoCorrectionKHz = { 0.0, 0.0, 2.0 };
+        private static readonly double[] BatcCorrectionKHz = { 0.0, 0.0, 0.0 };
+        private static readonly double[] PlutoCorrectionKHz = { 0.0, 0.0, 0.0 };
+
+        // The receiver of the BATC server falls off steeply above 10499.33 MHz (filter of the AirSpy at the edge of its band),
+        // by 4 dB at 10499.45, much more than the transponder. The upper flank of a 333 kS signal on 10499.25 MHz lies in it,
+        // so its centre came out 4.6 kHz too low (#280). The values there are raised by that loss before the signals are
+        // measured; the drawn spectrum is not changed. The loss is the mean noise floor without signal, relative to 10499.29 ..
+        // 10499.33 MHz, from 120 frames of 2026-12-03 and one of 2026-11-27 (units of the frame, values 905 to 917).
+        private const int BatcEdgeFirstValue = 905;
+        private static readonly int[] BatcEdgeLossUnits = { 151, 335, 281, 694, 1090, 1702, 2585, 3633, 4824, 6219, 7739, 9499, 11503 };
+
+        private static UInt16[] EqualizeBatcEdge(UInt16[] fft_data)
+        {
+            if (fft_data.Length != 922)
+                return fft_data;
+
+            var equalized = (UInt16[])fft_data.Clone();
+            for (int k = 0; k < BatcEdgeLossUnits.Length; k++)
+            {
+                int i = BatcEdgeFirstValue + k;
+                equalized[i] = (UInt16)Math.Min(UInt16.MaxValue, fft_data[i] + BatcEdgeLossUnits[k]);
+            }
+            return equalized;
+        }
 
         // Frequency in MHz of a place in the spectrum (position in the frame, fractions allowed). An external source builds its
         // frames with the formula itself, so it keeps it. BATC and ADI Pluto get their correction on top.
@@ -484,11 +508,13 @@ namespace opentuner
 
         public List<Sig> detect_signals(UInt16[] fft_data)
         {
+            if (!ExternalSource)
+                fft_data = EqualizeBatcEdge(fft_data);
+
             lock (list_lock)
             {
                 signals.Clear();
                 int i;
-                int j;
 
                 int noise_level = 11000;
                 int signal_threshold = SignalThresholdUnits;
@@ -507,13 +533,6 @@ namespace opentuner
 
                 Boolean in_signal = false;
                 int start_signal = 0;
-                int end_signal;
-                float mid_signal;
-                int strength_signal;
-                float signal_bw;
-                double signal_freq;
-                int acc;
-                int acc_i;
 
                 for (i = 2; i < fft_data.Length; i++)
                 {
@@ -532,94 +551,22 @@ namespace opentuner
                         {
                             in_signal = false;
 
-                            end_signal = i;
+                            // two signals close together (333 kS 0.5 MHz apart) do not fall below the threshold between
+                            // them: the range is split at every deep valley, each part is a signal of its own (#280)
+                            var cuts = new List<int>();
+                            FindValleys(fft_data, start_signal, i, cuts);
+                            cuts.Sort();
 
-                            acc = 0;
-                            acc_i = 0;
-                            // Log.Information(Convert.ToInt16(start_signal + (0.3 * (end_signal - start_signal))));
-                            //  Log.Information( start_signal + (0.7 * (end_signal - start_signal)));
-
-                            for (j = Convert.ToInt16(start_signal + (0.3 * (end_signal - start_signal))) | 0; j < start_signal + (0.8 * (end_signal - start_signal)); j++)
+                            int part_start = start_signal;
+                            for (int c = 0; c <= cuts.Count; c++)
                             {
-                                acc = acc + fft_data[j];
-                                acc_i = acc_i + 1;
+                                int part_end = c < cuts.Count ? cuts[c] : i;
+                                // the flanks of a part are not looked for beyond a valley (that is the neighbour)
+                                int limit_lo = c > 0 ? part_start : 0;
+                                int limit_hi = c < cuts.Count ? part_end : fft_data.Length - 1;
+                                MeasureSignal(fft_data, part_start, part_end, noise_level, limit_lo, limit_hi);
+                                part_start = part_end;
                             }
-
-
-                            strength_signal = acc / acc_i;
-
-                            /* Find real start of top of signal */
-                            for (j = start_signal; (fft_data[j] - noise_level) < 0.75 * (strength_signal - noise_level); j++)
-                            {
-                                start_signal = j;
-                            }
-
-
-                            /* Find real end of the top of signal */
-                            for (j = end_signal; (fft_data[j] - noise_level) < 0.75 * (strength_signal - noise_level); j--)
-                            {
-                                end_signal = j;
-                            }
-                            //  Log.Information("Start:" + start_signal.ToString());
-                            //  Log.Information("End:" + end_signal.ToString());
-                            // Log.Information("Strength:" + strength_signal.ToString());
-                            mid_signal = Convert.ToSingle(start_signal + ((end_signal - start_signal) / 2.0));
-
-                            signal_freq = FrequencyAt(mid_signal, fft_data.Length);
-
-                            // narrow signals: half-power width in linear power, averaged over the frames;
-                            // everything wider keeps the old measure (plenty of bins there)
-                            // a top that is already wider than a narrow signal can be is never measured as one (#279)
-                            double top_width_mhz = (end_signal - start_signal) * (9.0 / fft_data.Length);
-                            float narrow_sr = top_width_mhz > NarrowMaxTopWidthMHz
-                                ? -1f
-                                : NarrowSymbolrate(signal_freq, MeasureFwhmMHz(fft_data, start_signal - 5, end_signal + 5));
-                            signal_bw = narrow_sr >= 0f
-                                ? narrow_sr
-                                : WideSymbolrate(signal_freq, (end_signal - start_signal) * (9.0 / (fft_data.Length)));
-
-
-                            // Exclude signals in beacon band
-                            if (signal_bw >= 0.019) // 20 kS is the smallest rate (0.020f is slightly below the double 0.020)
-                            {
-                                if (!ExternalSource && signal_freq < 10492000 && signal_bw > 1.0)
-                                {
-                                    // the BATC server: the beacon is what is wider than 1 MS below 10492 MHz
-                                    beacon_strength = strength_signal;
-                                    // the beacon has its nominal frequency: its measured centre does not fit the other signals (#274)
-                                    double shown_freq = IsBeacon(signal_freq) ? BeaconMHz : signal_freq;
-                                    signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, shown_freq, signal_bw, false, float.NaN));
-                                }
-                                else if (ExternalSource && signal_freq < BeaconLimitMHz)
-                                {
-                                    // the beacon, or the part of it the receiver sees
-                                    if (signal_bw >= BeaconMinWidthMHz)
-                                    {
-                                        int beacon_centre = Math.Clamp((int)Math.Round((BeaconMHz - start_freq) / 9.0 * fft_data.Length - 1), 0, fft_data.Length - 1);
-                                        signals.Add(new Sig(start_signal, end_signal, beacon_centre, strength_signal / 255, BeaconMHz, BeaconSymbolrateMHz, false, float.NaN));
-                                    }
-                                }
-                                else
-                                {
-                                    bool overpower = false;
-
-                                    if (isOverPower(beacon_strength, strength_signal, signal_bw))
-                                        overpower = true;
-
-                                    double shown_freq = signal_freq;
-                                    if (FineCentre)
-                                    {
-                                        double centre = FlankCentre(fft_data, start_signal, end_signal, noise_level);
-                                        // far from the middle of the edges: not one symmetric signal, the middle stays
-                                        if (!double.IsNaN(centre) && Math.Abs(centre - mid_signal) <= MaxCentreShift)
-                                            shown_freq = SmoothedCentre(FrequencyAt(centre, fft_data.Length));
-                                    }
-
-                                    signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, shown_freq, signal_bw, overpower, CalcDbb(strength_signal)));
-                                }
-                            }
-
-
                         }
                     }
                 }
@@ -628,6 +575,143 @@ namespace opentuner
 
             }
             return signals;
+        }
+
+        // ---- Signals close together (#280) ----------------------------------------------------------------------
+        // A valley splits a range when it lies at least ValleyDb below the highest values on both sides of it (the lower
+        // of the two), and both parts are at least MinPartValues wide. The ripple on the top of a wide signal is about
+        // 1 dB, the valley between two 333 kS signals 0.5 MHz apart several dB.
+        private const double ValleyDb = 3.0;
+        private const int MinPartValues = 4;            // 39 kHz, about the top of the narrowest signals
+
+        // the places in [start, stop] where the range is split, added to cuts (not sorted)
+        private static void FindValleys(UInt16[] fft, int start, int stop, List<int> cuts)
+        {
+            int n = stop - start + 1;
+            if (n < 2 * MinPartValues + 1)
+                return;
+
+            // mean of three values, so a single low value of the noise is no valley
+            var mean = new double[n];
+            for (int k = 0; k < n; k++)
+            {
+                int i = start + k;
+                mean[k] = (fft[Math.Max(start, i - 1)] + fft[i] + fft[Math.Min(stop, i + 1)]) / 3.0;
+            }
+
+            var left_max = new double[n];
+            var right_max = new double[n];
+            left_max[0] = mean[0];
+            for (int k = 1; k < n; k++)
+                left_max[k] = Math.Max(left_max[k - 1], mean[k]);
+            right_max[n - 1] = mean[n - 1];
+            for (int k = n - 2; k >= 0; k--)
+                right_max[k] = Math.Max(right_max[k + 1], mean[k]);
+
+            int best = -1;
+            double best_depth = 0;
+            for (int k = MinPartValues; k <= n - 1 - MinPartValues; k++)
+            {
+                double depth = Math.Min(left_max[k], right_max[k]) - mean[k];
+                if (depth > best_depth)
+                {
+                    best_depth = depth;
+                    best = k;
+                }
+            }
+
+            if (best < 0 || best_depth < ValleyDb * DbbUnitsPerDb)
+                return;
+
+            int cut = start + best;
+            cuts.Add(cut);
+            FindValleys(fft, start, cut, cuts);
+            FindValleys(fft, cut, stop, cuts);
+        }
+
+        // One signal in the values [start_signal, end_signal]; its flanks are only looked for within [limit_lo, limit_hi].
+        private void MeasureSignal(UInt16[] fft_data, int start_signal, int end_signal, int noise_level, int limit_lo, int limit_hi)
+        {
+            int j;
+            int acc = 0;
+            int acc_i = 0;
+
+            for (j = Convert.ToInt16(start_signal + (0.3 * (end_signal - start_signal))) | 0; j < start_signal + (0.8 * (end_signal - start_signal)); j++)
+            {
+                acc = acc + fft_data[j];
+                acc_i = acc_i + 1;
+            }
+            if (acc_i == 0)
+                return;
+
+            int strength_signal = acc / acc_i;
+
+            /* Find real start of top of signal */
+            for (j = start_signal; j < end_signal && (fft_data[j] - noise_level) < 0.75 * (strength_signal - noise_level); j++)
+            {
+                start_signal = j;
+            }
+
+            /* Find real end of the top of signal */
+            for (j = end_signal; j > start_signal && (fft_data[j] - noise_level) < 0.75 * (strength_signal - noise_level); j--)
+            {
+                end_signal = j;
+            }
+            float mid_signal = Convert.ToSingle(start_signal + ((end_signal - start_signal) / 2.0));
+
+            double signal_freq = FrequencyAt(mid_signal, fft_data.Length);
+
+            // narrow signals: half-power width in linear power, averaged over the frames;
+            // everything wider keeps the old measure (plenty of bins there)
+            // a top that is already wider than a narrow signal can be is never measured as one (#279)
+            double top_width_mhz = (end_signal - start_signal) * (9.0 / fft_data.Length);
+            float narrow_sr = top_width_mhz > NarrowMaxTopWidthMHz
+                ? -1f
+                : NarrowSymbolrate(signal_freq, MeasureFwhmMHz(fft_data, start_signal - 5, end_signal + 5));
+            float signal_bw = narrow_sr >= 0f
+                ? narrow_sr
+                : WideSymbolrate(signal_freq, (end_signal - start_signal) * (9.0 / (fft_data.Length)));
+
+            // Exclude signals in beacon band
+            if (signal_bw < 0.019) // 20 kS is the smallest rate (0.020f is slightly below the double 0.020)
+                return;
+
+            if (!ExternalSource && signal_freq < BeaconLimitBatcMHz && signal_bw > 1.0)
+            {
+                // the BATC server: the beacon is what is wider than 1 MS below 10492 MHz (the limit was
+                // written in kHz, so every signal wider than 1 MS was taken as the beacon, #280)
+                beacon_strength = strength_signal;
+                // the beacon has its nominal frequency: its measured centre does not fit the other signals (#274)
+                double shown_freq = IsBeacon(signal_freq) ? BeaconMHz : signal_freq;
+                signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, shown_freq, signal_bw, false, float.NaN));
+            }
+            else if (ExternalSource && signal_freq < BeaconLimitMHz)
+            {
+                // the beacon, or the part of it the receiver sees
+                if (signal_bw >= BeaconMinWidthMHz)
+                {
+                    int beacon_centre = Math.Clamp((int)Math.Round((BeaconMHz - start_freq) / 9.0 * fft_data.Length - 1), 0, fft_data.Length - 1);
+                    signals.Add(new Sig(start_signal, end_signal, beacon_centre, strength_signal / 255, BeaconMHz, BeaconSymbolrateMHz, false, float.NaN));
+                }
+            }
+            else
+            {
+                bool overpower = isOverPower(beacon_strength, strength_signal, signal_bw);
+
+                double shown_freq = signal_freq;
+                if (FineCentre)
+                {
+                    double centre = FlankCentre(fft_data, start_signal, end_signal, noise_level, limit_lo, limit_hi);
+                    // far from the middle of the edges: not one symmetric signal, the middle stays
+                    // the middle of the edges above moves with the tilt of a wide signal as well, so the
+                    // allowed distance grows with the width (#280)
+                    double max_shift = Math.Max(MaxCentreShift, MaxCentreShiftOfWidth * (end_signal - start_signal));
+                    if (!double.IsNaN(centre) && Math.Abs(centre - mid_signal) <= max_shift)
+                        shown_freq = SmoothedCentre(FrequencyAt(centre, fft_data.Length));
+                }
+
+                signals.Add(new Sig(start_signal, end_signal, Convert.ToInt32(mid_signal), strength_signal / 255, shown_freq, signal_bw, overpower, CalcDbb(strength_signal)));
+            }
         }
 
         // ---- Narrow signals (20 .. ~125 kS) ---------------------------------------------------------------
@@ -817,19 +901,72 @@ namespace opentuner
         // ---- Centre of a signal from its flanks (BATC and ADI Pluto, #274) ------------------------------------
         // The edges used above are whole values, so their middle moves in steps of half a value (4.9 kHz).
         private const double MaxCentreShift = 2.0;       // in values
+        private const double MaxCentreShiftOfWidth = 0.1; // of the width of the top, for wide signals
         private const int WideFromValues = 8;
+        private const double MaxTiltDbPerValue = 0.3;    // about 3 dB per 100 kHz; more is not a tilt but a second signal or a hump
+        private const double MaxTiltResidualDb = 0.3;    // rms distance of the top from the line; real tops: 0.01 .. 0.1 dB
         private readonly List<WidthTrack> centre_tracks = new List<WidthTrack>();     // only freq is used
 
         // Place in the frame (fraction of a value) half way between the points where the two flanks of the signal
         // [start, stop] cross half of its power, interpolated between the values. NaN if there are no such points.
-        private static double FlankCentre(UInt16[] fft, int start, int stop, int noise_units)
+        // Near the upper edge of the transponder the downlink falls by about 0.7 dB per 100 kHz, so the top of a
+        // wide signal is tilted: half of its mean power is then reached too early on the lower flank and too late on
+        // the upper one, and the centre comes out too low (6 to 7 kHz for 333 kS on 10499.25 MHz, #280). The tilt is
+        // a factor on the whole signal, so a straight line (in dB) is fitted through the middle of the top and the
+        // power is divided by it before the flanks are measured. A flat top gives the same result as before, and so does a
+        // top that is not a straight line (ripple, hump).
+        // The flanks are only looked for within [limit_lo, limit_hi]: beyond a valley to a neighbour (#280) lies the neighbour.
+        private static double FlankCentre(UInt16[] fft, int start, int stop, int noise_units, int limit_lo, int limit_hi)
         {
             start = Math.Max(0, start);
             stop = Math.Min(fft.Length - 1, stop);
             if (stop <= start)
                 return double.NaN;
 
-            double Power(int i) => Math.Max(0, Math.Pow(10.0, (fft[i] - noise_units) / DbbUnitsPerDb / 10.0) - 1);
+            double RawPower(int i) => Math.Max(0, Math.Pow(10.0, (fft[i] - noise_units) / DbbUnitsPerDb / 10.0) - 1);
+
+            // tilt of the top in dB per value (0 = flat), and its level at the middle of the signal
+            double slope_db = 0;
+            double middle = (start + stop) / 2.0;
+            if (stop - start >= WideFromValues)
+            {
+                int first = start + (int)(0.3 * (stop - start));
+                int last = start + (int)(0.7 * (stop - start));
+                double sx = 0, sy = 0, sxx = 0, sxy = 0;
+                int n = 0;
+                for (int i = first; i <= last; i++)
+                {
+                    double p = RawPower(i);
+                    if (p <= 0)
+                        continue;
+                    double x = i - middle;
+                    double y = 10.0 * Math.Log10(p);
+                    sx += x; sy += y; sxx += x * x; sxy += x * y;
+                    n++;
+                }
+                double d = n * sxx - sx * sx;
+                if (n >= 4 && d > 0)
+                {
+                    double slope = (n * sxy - sx * sy) / d;
+                    double offset = (sy - slope * sx) / n;
+
+                    // only a top that really is a straight line is a tilt: a wide signal can have a ripple or a hump from
+                    // the PA or the antenna (SWR), and a part of a ripple seen as a tilt moves the centre by up to 28 kHz
+                    double sum_sq = 0;
+                    for (int i = first; i <= last; i++)
+                    {
+                        double p = RawPower(i);
+                        if (p <= 0)
+                            continue;
+                        double r = 10.0 * Math.Log10(p) - (offset + slope * (i - middle));
+                        sum_sq += r * r;
+                    }
+                    if (Math.Sqrt(sum_sq / n) <= MaxTiltResidualDb)
+                        slope_db = Math.Clamp(slope, -MaxTiltDbPerValue, MaxTiltDbPerValue);
+                }
+            }
+
+            double Power(int i) => RawPower(i) / Math.Pow(10.0, slope_db * (i - middle) / 10.0);
 
             int peak = start;
             for (int i = start + 1; i <= stop; i++)
@@ -853,10 +990,12 @@ namespace opentuner
                 return double.NaN;
 
             int left = peak;
-            while (left > 0 && Power(left) >= level)
+            limit_lo = Math.Max(0, limit_lo);
+            limit_hi = Math.Min(fft.Length - 1, limit_hi);
+            while (left > limit_lo && Power(left) >= level)
                 left--;
             int right = peak;
-            while (right < fft.Length - 1 && Power(right) >= level)
+            while (right < limit_hi && Power(right) >= level)
                 right++;
             if (Power(left) >= level || Power(right) >= level)
                 return double.NaN;
