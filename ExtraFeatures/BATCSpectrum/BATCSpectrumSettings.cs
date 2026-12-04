@@ -51,9 +51,9 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         {
             return !string.IsNullOrWhiteSpace(uri) && uri.Trim() != IioUriPlaceholder && uri.IndexOf('<') < 0;
         }
-        public double iioAverageSeconds = 0.6;                          // smoothing: time constant of the average of the spectrum over time (0 to 10 s, 0 = off)
-        public double iioBlocksPerSecond = 20;                          // how often the device is read, 2 to 60 (4 ms of signal and 262 KB over the link each)
-        public int iioSmoothBins = 3;                                   // smoothing: passes of [1 2 1] over the neighbouring bins (0 to 5, 0 = off; 2 = 1 4 6 4 1)
+        public double iioAverageSeconds = 1.0;                          // smoothing: time constant of the average of the spectrum over time (0 to 10 s, 0 = off)
+        public double iioBlocksPerSecond = 60;                          // how often the device is read, 2 to 60 (4 ms of signal and 262 KB over the link each)
+        public int iioSmoothBins = 0;                                   // smoothing: passes of [1 2 1] over the neighbouring bins (0 to 5, 0 = off; 2 = 1 4 6 4 1)
         public bool iioShowDbb = true;                                  // show dBb (level relative to the beacon) with this source
         public double iioGainDb = 20;                                   // manual gain of the receiver
         public double iioSampleRateMhz = 16;                            // sampling rate; 16 MS/s with 16 MHz bandwidth is flat over the 9 MHz of the band
