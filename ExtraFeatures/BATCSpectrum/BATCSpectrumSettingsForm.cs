@@ -254,7 +254,9 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             tips.SetToolTip(txtIioGain, "Hardware gain of the receiver in dB, manual (-1 to 73). The LNB amplifies a lot, so the gain of the Pluto mainly moves the level up or down; " +
                                         "20 dB is a good start. Keep it constant: the levels (dBb) only stay comparable with a fixed gain.");
             tips.SetToolTip(checkIioDbb, "Show the level of the signals relative to the beacon (dBb) at the signals. The ADI receiver is linear and sees the whole beacon. " +
-                                         "The overpower indicator works with this source (a signal above the beacon minus 0.75 dB).");
+                                         "The overpower indicator works with this source (a signal above the beacon minus 0.71 dB). " +
+                                         "Above about 10496 MHz the dBb are up to about 1.5 dB higher than in the BATC web spectrum, " +
+                                         "which shows too little there (measured, #286).");
             tips.SetToolTip(txtIioAverage, "Time constant of the average of the spectrum in seconds (0 to 10, decimals allowed; 0 = off). The device is read many times a second and every " +
                                            "block goes into the average, so a short time already gives a calm curve; a longer time calms it more but makes it slower.");
             tips.SetToolTip(txtIioSmooth, "Smoothing over the neighbouring frequencies: 0 = off, 1 = [1 2 1], 2 = [1 4 6 4 1] (about half the ripple of 1), 3 to 5 = more. Narrow signals " +
