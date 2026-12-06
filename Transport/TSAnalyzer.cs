@@ -1,3 +1,4 @@
+using Serilog;
 using System;
 
 namespace opentuner
@@ -97,6 +98,13 @@ namespace opentuner
         {
             return pid < TSParserThread.MAX_PID ? _pub_stream_type[pid] : -1;
         }
+
+        // the name in the log lines (the tuner), set by the owner
+        public string LogName = "TS";
+
+        // what the last PMT said (program, PCR PID, PIDs with their stream types), to log a change (#284)
+        private string _last_pmt_signature = "";
+        private long _last_pmt_ms;
 
         public TSAnalyzer()
         {
@@ -210,6 +218,7 @@ namespace opentuner
                         Array.Fill(_pub_stream_type, (short)-1);
                     }
                     _eit_now = _eit_next = "";
+                    _last_pmt_signature = "";
                 }
             }
 
@@ -330,6 +339,7 @@ namespace opentuner
             int program_info_length = ((packet[start + 10] & 0x0F) << 8) | packet[start + 11];
             int p = start + 12 + program_info_length;
             bool pcr_in_stream = false;
+            var signature = new System.Text.StringBuilder("program " + program + ", PCR 0x" + pcr_pid.ToString("X4") + ":");
 
             while (p + 5 <= end)
             {
@@ -343,6 +353,7 @@ namespace opentuner
 
                 string language = TSTableDecoder.EsLanguage(packet, p + 5, descriptors_end);
                 pcr_in_stream |= pid == pcr_pid;
+                signature.Append(" 0x").Append(pid.ToString("X4")).Append('=').Append(stream_type.ToString("X2"));
                 lock (_lock)
                 {
                     _pub_stream_type[pid] = stream_type == 0x06 && IsAv1(packet, p + 5, descriptors_end) ? StreamTypeAv1 : stream_type;
@@ -351,6 +362,18 @@ namespace opentuner
                 }
 
                 p += 5 + es_info_length;
+            }
+
+            // what the stream is made of, and every change of it while it runs (a wrong stream is a suspect of #284); Information level
+            string pmt_text = signature.ToString();
+            long pmt_now = Environment.TickCount64;
+            if (pmt_now - _last_pmt_ms > 3000)
+                _last_pmt_signature = "";       // a PMT repeats within half a second: after a longer pause it is a new start (a tune), not a change
+            _last_pmt_ms = pmt_now;
+            if (pmt_text != _last_pmt_signature)
+            {
+                Log.Information(LogName + ": PMT " + (_last_pmt_signature.Length == 0 ? "" : "CHANGED (was " + _last_pmt_signature + ") ") + pmt_text + " (stream_type 0x02 MPEG-2, 0x1B H.264, 0x24 H.265, 0x03/0x04/0x0F audio, 0x06 private)");
+                _last_pmt_signature = pmt_text;
             }
 
             if (pcr_pid != TSParserThread.TS_PID_NULL)

@@ -107,6 +107,7 @@ namespace opentuner
         public TSParserThread(TSDataCallback _ts_data_callback, string diag_name = "TS parser")
         {
             ts_data_callback = _ts_data_callback;
+            Analyzer.LogName = diag_name;
             _start_diag = new TsStartDiag(diag_name, Analyzer);
         }
 
