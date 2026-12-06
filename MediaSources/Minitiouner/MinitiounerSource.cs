@@ -1165,9 +1165,42 @@ namespace opentuner.MediaSources.Minitiouner
             }
         }
 
+        // #295: the state of the demodulator in one line, for the log at a change of the lock (tuner 0 = T1P2, 1 = T2P1)
+        private static string DemodSummary(TunerStatus s, int tuner)
+        {
+            if (s == null)
+                return "-";
+
+            bool first = tuner == 0;
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            return "demod " + (first ? s.T1P2_demod_status : s.T2P1_demod_status)
+                + ", DSTATUS 0x" + (first ? s.T1P2_dstatus : s.T2P1_dstatus).ToString("X2")
+                + ", DSTATUS2 0x" + (first ? s.T1P2_dstatus2 : s.T2P1_dstatus2).ToString("X2")
+                + ", RF input " + (first ? s.T1P2_rf_input : s.T2P1_rf_input)
+                + ", SR " + (first ? s.T1P2_symbol_rate : s.T2P1_symbol_rate)
+                + ", modcod " + (first ? s.T1P2_modcode : s.T2P1_modcode)
+                + ", MER " + ((first ? s.T1P2_mer : s.T2P1_mer) / 10.0).ToString("0.0", c) + " dB"
+                + ", level " + ((first ? s.T1P2_input_power_valid : s.T2P1_input_power_valid) ? (first ? s.T1P2_input_power_level : s.T2P1_input_power_level).ToString("0.0", c) + " dBm" : "n/a")
+                + ", carrier offset " + (first ? s.T1P2_frequency_carrier_offset : s.T2P1_frequency_carrier_offset) + " Hz"
+                + ", search " + (first ? s.T1P2_carrier_low_hz : s.T2P1_carrier_low_hz) + ".." + (first ? s.T1P2_carrier_up_hz : s.T2P1_carrier_up_hz) + " Hz"
+                + ", LDI " + (first ? s.T1P2_ldi : s.T2P1_ldi)
+                + ", TMG " + (first ? s.T1P2_tmglock : s.T2P1_tmglock)
+                + ", noise " + (first ? s.T1P2_noise : s.T2P1_noise)
+                + ", PDEL 0x" + (first ? s.T1P2_pdelstatus1 : s.T2P1_pdelstatus1).ToString("X2")
+                + ", BCH errors " + (first ? s.T1P2_errors_bch_count : s.T2P1_errors_bch_count)
+                + ", lock time " + (first ? s.T1P2_lock_time_ms : s.T2P1_lock_time_ms).ToString("0", c) + " ms";
+        }
+
+        // the last state of each tuner while it was locked (a status object is made per poll)
+        private TunerStatus _last_locked_status_t1p2, _last_locked_status_t2p1;
+
         private void HandleNimStatus(TunerStatus nim_status)
         {
             _last_status = nim_status;
+
+            // set early: the log line at a lock change shows them
+            nim_status.T2P1_requested_frequency = current_frequency_0;
+            nim_status.T1P2_requested_frequency = current_frequency_1;
 
             bool T1P2locked = false;
             bool T2P1Locked = false;
@@ -1178,7 +1211,8 @@ namespace opentuner.MediaSources.Minitiouner
 
             if (T1P2_prevLocked != T1P2locked)
             {
-                Log.Information("T1P2 (" + TunerLabel(0) + ") - Lock State Change: " + T1P2_prevLocked.ToString() + "->" + T1P2locked.ToString());
+                Log.Information("T1P2 (" + TunerLabel(0) + ") - Lock State Change: " + T1P2_prevLocked.ToString() + "->" + T1P2locked.ToString()
+                    + " | now: " + DemodSummary(nim_status, 0) + (T1P2locked ? "" : " | last locked: " + DemodSummary(_last_locked_status_t1p2, 0)));
 
                 if (nim_status.T1P2_demod_status >= 2)
                 {
@@ -1205,7 +1239,8 @@ namespace opentuner.MediaSources.Minitiouner
             {
                 if (T2P1_prevLocked != T2P1Locked)
                 {
-                    Log.Information("T2P1 (" + TunerLabel(1) + ") - Lock State Change: " + T2P1_prevLocked.ToString() + "->" + T2P1Locked.ToString());
+                    Log.Information("T2P1 (" + TunerLabel(1) + ") - Lock State Change: " + T2P1_prevLocked.ToString() + "->" + T2P1Locked.ToString()
+                        + " | now: " + DemodSummary(nim_status, 1) + (T2P1Locked ? "" : " | last locked: " + DemodSummary(_last_locked_status_t2p1, 1)));
 
                     if (nim_status.T2P1_demod_status >= 2)
                     {
@@ -1232,6 +1267,11 @@ namespace opentuner.MediaSources.Minitiouner
 
             nim_status.T2P1_requested_frequency = current_frequency_0;
             nim_status.T1P2_requested_frequency = current_frequency_1;
+
+            if (T1P2locked)
+                _last_locked_status_t1p2 = nim_status;
+            if (T2P1Locked)
+                _last_locked_status_t2p1 = nim_status;
 
             // update properties
             UpdateTunerProperties(nim_status);
