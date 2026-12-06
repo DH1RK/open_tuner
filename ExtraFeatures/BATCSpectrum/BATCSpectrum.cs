@@ -54,7 +54,32 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             double floor255 = FloorUnits / 255.0;
             return (float)(height - HeightScale * (floor255 + (value255 - floor255) * vertical_gain));
         }
-        static int bandplan_height = 30;
+        const int BandplanBaseHeight = 30;
+        static int bandplan_height = BandplanBaseHeight;
+
+        // #291: texts, bandplan bars and receiver markers are drawn at full size from this height of the spectrum on and shrink with it,
+        // down to half size at half this height (the spectrum can be made low to take little room)
+        const float FullSizeHeight = 260f;
+        float ui_scale = 1f;
+
+        private void UpdateScale()
+        {
+            ui_scale = Math.Max(0.5f, Math.Min(1f, height / FullSizeHeight));
+            bandplan_height = Math.Max(BandplanBaseHeight / 2, (int)Math.Round(BandplanBaseHeight * ui_scale));
+            TunerMarker.Scale = Math.Max(MinTextSize, 10f * ui_scale) / 10f;      // the same factor as the signal texts
+        }
+
+        // a font of the size for the height of the spectrum (size in points at full size)
+        // (nothing smaller than the text of the frequencies at the top of the spectrum, MinTextSize)
+        private const float MinTextSize = 8f;
+
+        private Font ScaledFont(string family, float size)
+        {
+            return new Font(family, Math.Max(MinTextSize, size * ui_scale));
+        }
+
+        private float S(float value) => value * ui_scale;
+
 
         Bitmap bmp;
         static Bitmap bmp2;
@@ -154,6 +179,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             _spectrum.SizeChanged += new System.EventHandler(this.spectrum_SizeChanged);
 
             height = Math.Max(_spectrum.Height, MinHeight);
+            UpdateScale();
             bmp2 = new Bitmap(_spectrum.Width, bandplan_height);     //bandplan
             bmp = new Bitmap(_spectrum.Width, height);
             tmp = Graphics.FromImage(bmp);
@@ -228,7 +254,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             tmp.DrawString("Manual tuning: right click on the bandplan bars below", new Font("Segoe UI Semibold", 10), Brushes.Gray, new PointF(10, 50));
 
             // keep the bandplan visible and clickable without spectrum data
-            tmp.DrawImage(bmp2, (int)Math.Round(RasterShiftPixels), height - bandplan_height);
+            DrawBandplan();
             DrawSetupLabel();
             UpdateDrawing();
         }
@@ -639,6 +665,25 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         private void spectrum_MouseLeave(object sender, EventArgs e)
         {
             spectrumTunerHighlight = -1;
+            _bandplan_hover = false;
+            _label_hover = false;
+            _marker_hover = -1;
+        }
+
+        // the receiver whose circle or area is under the point, -1 if there is none
+        private int MarkerUnder(Point point)
+        {
+            for (int tuner = 0; tuner < _tuners && tuner < _marker_centres.Length; tuner++)
+            {
+                if (rx_blocks[tuner, 0] <= 0)
+                    continue;
+
+                float radius = TunerMarker.NumberDiameter / 2f;
+                float dx = point.X - _marker_centres[tuner].X, dy = point.Y - _marker_centres[tuner].Y;
+                if (dx * dx + dy * dy <= radius * radius || TunerBlockArea(tuner).Contains(point))
+                    return tuner;
+            }
+            return -1;
         }
 
         private void spectrum_SizeChanged(object sender, EventArgs e)
@@ -646,6 +691,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             try
             {
                 height = Math.Max(_spectrum.Height, MinHeight);
+                UpdateScale();
                 bmp2 = new Bitmap(_spectrum.Width, bandplan_height);     //bandplan
                 bmp = new Bitmap(_spectrum.Width, height);
                 tmp = Graphics.FromImage(bmp);
@@ -810,14 +856,18 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                     if (!float.IsNaN(s.dbb) && s.dbb < spectrumSettings.threshold && TunerOnSignal(s) < 0)
                         continue;
 
+                    // the info block (Dn: SR: Up: CH:) is over the beacon: the text of the station a receiver is tuned to is not shown then
+                    if (!string.IsNullOrEmpty(InfoText) && TunerOnSignal(s) >= 0)
+                        continue;
+
                     // no level of an external source (not linear, the beacon may be partly out of view)
                     string dbb_line = float.IsNaN(s.dbb) || !setup.ShowDbb ? "" : "\n " + s.dbb.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "dBb";
 
                     // the decoded callsign (first line) in orange, the rest white: the white text starts with an empty line
-                    using (Font signal_font = new Font("Segoe UI Semibold", 10))
+                    using (Font signal_font = ScaledFont("Segoe UI Semibold", 10))
                     {
                         // one line of the font higher than before, so the text (the dBb line in particular) does not touch the curve
-                        PointF text_position = new PointF(Convert.ToSingle((s.fft_centre * spectrum_wScale) - (25)), (YOf(s.fft_strength) - 50 - (dbb_line.Length > 0 ? 14 : 0) - signal_font.GetHeight(tmp)));
+                        PointF text_position = new PointF(Convert.ToSingle((s.fft_centre * spectrum_wScale) - 25 * signal_font.Size / 10f), Math.Max(1f, YOf(s.fft_strength) - (50 + (dbb_line.Length > 0 ? 14 : 0)) * signal_font.Size / 10f - signal_font.GetHeight(tmp)));
                         // the callsign in the colour of the first receiver tuned to this signal (#218), orange if there is none
                         int on_tuner = TunerOnSignal(s);
                         using (var callsign_brush = new SolidBrush(on_tuner >= 0 ? TunerMarker.NameColorOf(on_tuner) : Color.Orange))
@@ -833,7 +883,12 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 for (int tuner = 0; tuner < _tuners; tuner++)
                 {
                     if (rx_blocks[tuner, 0] > 0)
-                        TunerMarker.DrawNumber(tmp, tuner, TunerNumberCentre(tuner, signals));
+                    {
+                        PointF centre = TunerNumberCentre(tuner, signals);
+                        if (tuner < _marker_centres.Length)
+                            _marker_centres[tuner] = centre;
+                        TunerMarker.DrawNumber(tmp, tuner, centre, tuner == _marker_hover);
+                    }
                 }
             }
 
@@ -843,14 +898,55 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
         // ---- Spectrum setups (#215) ------------------------------------------------------------------------------
 
-        // the active setup, small at the lower right above the bandplan
+        // #291: the bandplan bars and the label of the source are faint, so they do not weigh much when the spectrum is shown small;
+        // they get their full strength while the mouse is over them
+        private const float BandplanFaintAlpha = 0.45f;
+        private const int LabelFaintAlpha = 120;
+        private const int LabelOffsetX = 70;      // from the left edge of the bar of the beacon
+        private int _marker_hover = -1;         // the receiver whose circle or area the mouse is over
+        private readonly PointF[] _marker_centres = new PointF[8];
+        private bool _bandplan_hover;
+        private bool _label_hover;
+        private Rectangle _label_rect = Rectangle.Empty;
+
+        private void DrawBandplan()
+        {
+            using (var attributes = new System.Drawing.Imaging.ImageAttributes())
+            {
+                attributes.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = _bandplan_hover ? 1f : BandplanFaintAlpha });
+                tmp.DrawImage(bmp2, new Rectangle((int)Math.Round(RasterShiftPixels), height - bandplan_height, bmp2.Width, bmp2.Height),
+                    0, 0, bmp2.Width, bmp2.Height, GraphicsUnit.Pixel, attributes);
+            }
+        }
+
+        // the bar of the beacon in the bandplan (bitmap coordinates), Empty if there is none
+        private Rectangle BeaconBar()
+        {
+            if (channels == null || indexedbandplan == null)
+                return Rectangle.Empty;
+
+            for (int i = 0; i < indexedbandplan.Count && i < channels.Length; i++)
+            {
+                if (string.Equals(indexedbandplan[i].Element("name")?.Value, "BEACON", StringComparison.OrdinalIgnoreCase))
+                    return new Rectangle(channels[i].X + (int)Math.Round(RasterShiftPixels), channels[i].Y + height - bandplan_height, channels[i].Width, channels[i].Height);
+            }
+            return Rectangle.Empty;
+        }
+
+        // the active setup, always the same size, left above the bar of the beacon: "BATC (right click)"; the full strength while the
+        // mouse is over it
         private void DrawSetupLabel()
         {
-            string text = "Spectrum: " + setup.Name + (on_fallback ? " - fallback" : "") + " (right click beside the bandplan bars to change)";
+            string text = setup.Name + (on_fallback ? " - fallback" : "") + " (right click)";
             using (Font font = new Font("Segoe UI", 8.5f))
+            using (var brush = new SolidBrush(Color.FromArgb(_label_hover ? 255 : LabelFaintAlpha, Color.Silver)))
             {
                 SizeF size = tmp.MeasureString(text, font);
-                tmp.DrawString(text, font, Brushes.Silver, new PointF(Math.Max(0, _spectrum.Width - size.Width - 8), height - bandplan_height - size.Height - 2));
+                Rectangle beacon = BeaconBar();
+                float x = (beacon.IsEmpty ? 8 : Math.Max(2, beacon.X)) + LabelOffsetX;
+                float y = (beacon.IsEmpty ? height - bandplan_height : beacon.Y) - size.Height - 1;
+                _label_rect = Rectangle.Round(new RectangleF(x, y, size.Width, size.Height));
+                tmp.DrawString(text, font, brush, new PointF(x, y));
             }
         }
 
@@ -902,7 +998,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             draw_disconnect();
         }
 
-        // right click beside the bandplan bars: choose the setup
+        // right click on the label of the source: choose the setup
         private void ShowSetupMenu(int x, int y)
         {
             var menu = new ContextMenuStrip();
@@ -1076,7 +1172,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 tmp.DrawLines(envelope_pen, points.Skip(1).Take(points.Length - 2).ToArray());
             }
 
-            tmp.DrawImage(bmp2, (int)Math.Round(RasterShiftPixels), height - bandplan_height); //bandplan
+            DrawBandplan();
 
             y = 0;
 
@@ -1084,19 +1180,32 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             for (int tuner = 0; tuner < _tuners; tuner++)
             {
                 if (rx_blocks[tuner, 0] > 0)
-                    TunerMarker.DrawArea(tmp, tuner, TunerBlockArea(tuner));
+                    TunerMarker.DrawArea(tmp, tuner, TunerBlockArea(tuner), tuner == _marker_hover);
             }
 
-            using (Font info_font = new Font("Segoe UI Semibold", 15))
+            using (Font info_font = ScaledFont("Segoe UI Semibold", 15))
             using (StringFormat info_format = (StringFormat)StringFormat.GenericTypographic.Clone())
             {
                 info_format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
 
                 // "SR:" (line 1) and "CH:" (line 2) start at the same place, behind the widest "Dn: ..." text; the labels
                 // (Dn: SR: Up: CH:) are orange, the values white
-                float tab_x = 10 + tmp.MeasureString(" Dn: 10499.25", info_font, int.MaxValue, info_format).Width + 10;
+                float tab_x = tmp.MeasureString(" Dn: 10499.25", info_font, int.MaxValue, info_format).Width + S(10);
                 float line_height = info_font.GetHeight(tmp);
                 string[] info_lines = (InfoText ?? "").Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+
+                // the block is centred over the beacon (not over the RX column at the left edge)
+                float block_width = 0;
+                foreach (string info_line in info_lines)
+                {
+                    string[] parts = info_line.Split('	');
+                    float line_width = parts.Length > 1 ? tab_x + tmp.MeasureString(parts[1], info_font, int.MaxValue, info_format).Width
+                                                         : tmp.MeasureString(parts[0], info_font, int.MaxValue, info_format).Width;
+                    block_width = Math.Max(block_width, line_width);
+                }
+                Rectangle info_beacon = BeaconBar();
+                float block_left = info_beacon.IsEmpty ? S(10) : info_beacon.X + info_beacon.Width / 2f - block_width / 2f;
+                block_left = Math.Max(55, Math.Min(block_left, _spectrum.Width - block_width - 5));
 
                 for (int line = 0; line < info_lines.Length; line++)
                 {
@@ -1106,15 +1215,16 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                         int colon = cells[cell].IndexOf(':');
                         string label = colon >= 0 ? cells[cell].Substring(0, colon + 1) : "";
                         string value = cells[cell].Substring(label.Length);
-                        float x = cell == 0 ? 10 : tab_x;
-                        float label_y = 22 + line * line_height;
+                        float x = block_left + (cell == 0 ? 0 : tab_x);
+                        float label_y = S(22) + line * line_height;
 
                         tmp.DrawString(label, info_font, Brushes.Orange, new PointF(x, label_y), info_format);
                         tmp.DrawString(value, info_font, Brushes.White, new PointF(x + tmp.MeasureString(label, info_font, int.MaxValue, info_format).Width, label_y), info_format);
                     }
                 }
             }
-            tmp.DrawString(TX_Text, new Font("Segoe UI Semibold", 15), Brushes.Red, new PointF(70, _spectrum.Height - 50));  //dh3cs
+            using (var tx_font = ScaledFont("Segoe UI Semibold", 15))
+                tmp.DrawString(TX_Text, tx_font, Brushes.Red, new PointF(S(70), _spectrum.Height - S(50)));  //dh3cs
 
             //drawspectrum_signals(sigs.detect_signals(fft_data));
             sigs.detect_signals(fft_data);
@@ -1168,11 +1278,15 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 var tuner_colors = opentuner.MediaSources.Minitiouner.InstrumentLook.TunerColors;
                 Color label_color = TunerLocked(i) ? tuner_colors[i % tuner_colors.Length] : Color.Gray;
                 using (var label_brush = new SolidBrush(label_color))
-                    tmp.DrawString("RX " + (i+1).ToString(), new Font("Segoe UI Semibold", 10), label_brush, new PointF(5, y));
+                using (var rx_font = new Font("Segoe UI Semibold", 10))
+                    tmp.DrawString("RX " + (i+1).ToString(), rx_font, label_brush, new PointF(5, y));
 
                 string mode_text = TuneModeText(i);
                 if (mode_text.Length > 0)
-                    tmp.DrawString(mode_text, new Font("Segoe UI Semibold", 10), Brushes.White, new PointF(5, y + 14));
+                {
+                    using (var mode_font = new Font("Segoe UI Semibold", 10))
+                        tmp.DrawString(mode_text, mode_font, Brushes.White, new PointF(5, y + 14));
+                }
             }
 
             drawspectrum_signals(sigs.signalsData);
@@ -1193,6 +1307,13 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
             if (me.Button == MouseButtons.Right)
             {
+                // the label of the source: the spectrum setups (only here)
+                if (_label_rect.Contains(pos))
+                {
+                    ShowSetupMenu(X, Y);
+                    return;
+                }
+
                 // manual tuning: right click on a bandplan channel tunes to its frequency with the
                 // symbol rate of the bar (A 1000, B 333, C 125 kS, from bandplan.xml). Works without
                 // spectrum data, so it is also usable while the spectrum server is down.
@@ -1206,11 +1327,6 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                         ShowTuneModeMenu(label_rx, X, Y);
                     else
                         rightClickSignalArea(X, Y);
-                }
-                else
-                {
-                    // the bandplan strip beside the bars: the spectrum setups
-                    ShowSetupMenu(X, Y);
                 }
             }
             else if (me.Button == MouseButtons.Middle)
@@ -1450,6 +1566,10 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         public void spectrum_MouseMove(object sender, System.Windows.Forms.MouseEventArgs e)
         {
             get_bandplan_TX_freq(e.X, e.Y);  // dh3cs
+
+            _bandplan_hover = e.Y > height - bandplan_height;
+            _label_hover = _label_rect.Contains(e.Location);
+            _marker_hover = MarkerUnder(e.Location);
 
             spectrumTunerHighlight = determine_rx(e.Y);
 
