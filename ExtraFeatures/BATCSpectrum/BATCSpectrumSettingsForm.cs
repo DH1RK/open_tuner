@@ -178,7 +178,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
         private void BuildSourceGroup()
         {
-            groupSource = new CustomGroupBox { Text = "Spectrum source (right click beside the bandplan bars: for this session)", Size = new Size(665, 168) };
+            groupSource = new CustomGroupBox { Text = "Spectrum source (right click on the source name in the spectrum: for this session)", Size = new Size(665, 168) };
 
             // what a part of the settings is for: every source, or one of them
             headingGeneral = new Label { Text = "General (every source)", AutoSize = true };
@@ -236,7 +236,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                                          "or an ADI Pluto read over libiio. The ADI Pluto shows the dBb (switch in its section) and the overpower, " +
                                          "the other bridge neither.");
             tips.SetToolTip(comboFallback, "The setup OpenTuner switches to when the first one gives no spectrum for 15 seconds, e.g. the ADI Pluto if the BATC server is down. " +
-                                           "It does not switch back by itself (right click beside the bandplan bars).");
+                                           "It does not switch back by itself (right click on the source name in the spectrum).");
             tips.SetToolTip(txtRange, "Vertical range of the spectrum in dB above the noise floor (5 to 60, default 15). A smaller value gives the signals more room, " +
                                       "the floor stays where it is. This is the value of the BATC server; the ADI Pluto and the other bridge have their own.");
             var other_range_tip = "Range (dB) of this source, like the one of the BATC server. The signals of a source stand at another height (noise floor, " +

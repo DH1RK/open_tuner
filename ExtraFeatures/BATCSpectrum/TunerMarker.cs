@@ -41,7 +41,12 @@ namespace opentuner
         }
 
         // the size of the circle with the number of a receiver
-        public const float NumberDiameter = 20f;
+        public const float BaseNumberDiameter = 20f;
+
+        // 1 = full size; like the signal texts a low spectrum makes the circles smaller, down to 0.8 (#291)
+        public static float Scale = 1f;
+
+        public static float NumberDiameter => BaseNumberDiameter * Scale;
 
         // the number of the receiver in a framed circle around this point (the place is worked out by the spectrum: in the lower third
         // below the text of the signals, receivers on the same signal side by side)
@@ -57,7 +62,7 @@ namespace opentuner
                 var circle = new RectangleF(centre.X - NumberDiameter / 2f, centre.Y - NumberDiameter / 2f, NumberDiameter, NumberDiameter);
                 using (var disc = new SolidBrush(colour))
                 using (var frame = new Pen(Color.White, 1.5f))
-                using (var font = new Font("Segoe UI Semibold", 11f, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var font = new Font("Segoe UI Semibold", 11f * Scale, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (var digits = new GraphicsPath())
                 {
                     g.FillEllipse(disc, circle);
