@@ -27,13 +27,14 @@ namespace opentuner
 
         // the area is the block of the receiver: the width of the signal, the height of the row of the receiver. Drawn before the text of
         // the signals; the number (DrawNumber) after it, so it is not covered by the text.
-        public static void DrawArea(Graphics g, int tuner, RectangleF area)
+        public static void DrawArea(Graphics g, int tuner, RectangleF area, bool emphasised = true)
         {
             Color colour = ColorOf(tuner);
             area = Visible(area);
             // translucent, so the curve of the spectrum can be seen through it
-            using (var fill = new SolidBrush(Color.FromArgb(100, colour)))
-            using (var edge = new Pen(Color.FromArgb(220, colour), 1f))
+            // faint, the full strength while the mouse is over the mark of the receiver (#291)
+            using (var fill = new SolidBrush(Color.FromArgb(emphasised ? 100 : 60, colour)))
+            using (var edge = new Pen(Color.FromArgb(emphasised ? 220 : 90, colour), 1f))
             {
                 g.FillRectangle(fill, area);
                 g.DrawRectangle(edge, area.X, area.Y, area.Width, Math.Max(1, area.Height - 1));
@@ -50,7 +51,7 @@ namespace opentuner
 
         // the number of the receiver in a framed circle around this point (the place is worked out by the spectrum: in the lower third
         // below the text of the signals, receivers on the same signal side by side)
-        public static void DrawNumber(Graphics g, int tuner, PointF centre)
+        public static void DrawNumber(Graphics g, int tuner, PointF centre, bool emphasised = true)
         {
             Color colour = ColorOf(tuner);
             SmoothingMode old_smoothing = g.SmoothingMode;
@@ -60,13 +61,14 @@ namespace opentuner
             try
             {
                 var circle = new RectangleF(centre.X - NumberDiameter / 2f, centre.Y - NumberDiameter / 2f, NumberDiameter, NumberDiameter);
-                using (var disc = new SolidBrush(colour))
+                using (var disc = new SolidBrush(Color.FromArgb(emphasised ? 255 : 170, colour)))
                 using (var frame = new Pen(Color.White, 1.5f))
                 using (var font = new Font("Segoe UI Semibold", 11f * Scale, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (var digits = new GraphicsPath())
                 {
                     g.FillEllipse(disc, circle);
-                    g.DrawEllipse(frame, circle);
+                    if (emphasised)         // the light frame only while the mouse is over the mark (#291)
+                        g.DrawEllipse(frame, circle);
 
                     // The digits as a path, moved so that the middle of their real outline lies in the middle of the circle. DrawString
                     // centres the line box of the font (ascent and descent, plus a padding at the sides), so the number sat off the middle.
@@ -77,7 +79,8 @@ namespace opentuner
                         move.Translate(centre.X - (outline.X + outline.Width / 2f), centre.Y - (outline.Y + outline.Height / 2f));
                         digits.Transform(move);
                     }
-                    g.FillPath(Brushes.White, digits);
+                    using (var digit_brush = new SolidBrush(Color.FromArgb(emphasised ? 255 : 210, Color.White)))
+                        g.FillPath(digit_brush, digits);
                 }
             }
             finally

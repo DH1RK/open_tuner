@@ -667,6 +667,23 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             spectrumTunerHighlight = -1;
             _bandplan_hover = false;
             _label_hover = false;
+            _marker_hover = -1;
+        }
+
+        // the receiver whose circle or area is under the point, -1 if there is none
+        private int MarkerUnder(Point point)
+        {
+            for (int tuner = 0; tuner < _tuners && tuner < _marker_centres.Length; tuner++)
+            {
+                if (rx_blocks[tuner, 0] <= 0)
+                    continue;
+
+                float radius = TunerMarker.NumberDiameter / 2f;
+                float dx = point.X - _marker_centres[tuner].X, dy = point.Y - _marker_centres[tuner].Y;
+                if (dx * dx + dy * dy <= radius * radius || TunerBlockArea(tuner).Contains(point))
+                    return tuner;
+            }
+            return -1;
         }
 
         private void spectrum_SizeChanged(object sender, EventArgs e)
@@ -866,7 +883,12 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 for (int tuner = 0; tuner < _tuners; tuner++)
                 {
                     if (rx_blocks[tuner, 0] > 0)
-                        TunerMarker.DrawNumber(tmp, tuner, TunerNumberCentre(tuner, signals));
+                    {
+                        PointF centre = TunerNumberCentre(tuner, signals);
+                        if (tuner < _marker_centres.Length)
+                            _marker_centres[tuner] = centre;
+                        TunerMarker.DrawNumber(tmp, tuner, centre, tuner == _marker_hover);
+                    }
                 }
             }
 
@@ -881,6 +903,8 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         private const float BandplanFaintAlpha = 0.45f;
         private const int LabelFaintAlpha = 120;
         private const int LabelOffsetX = 70;      // from the left edge of the bar of the beacon
+        private int _marker_hover = -1;         // the receiver whose circle or area the mouse is over
+        private readonly PointF[] _marker_centres = new PointF[8];
         private bool _bandplan_hover;
         private bool _label_hover;
         private Rectangle _label_rect = Rectangle.Empty;
@@ -1156,7 +1180,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             for (int tuner = 0; tuner < _tuners; tuner++)
             {
                 if (rx_blocks[tuner, 0] > 0)
-                    TunerMarker.DrawArea(tmp, tuner, TunerBlockArea(tuner));
+                    TunerMarker.DrawArea(tmp, tuner, TunerBlockArea(tuner), tuner == _marker_hover);
             }
 
             using (Font info_font = ScaledFont("Segoe UI Semibold", 15))
@@ -1545,6 +1569,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
             _bandplan_hover = e.Y > height - bandplan_height;
             _label_hover = _label_rect.Contains(e.Location);
+            _marker_hover = MarkerUnder(e.Location);
 
             spectrumTunerHighlight = determine_rx(e.Y);
 
