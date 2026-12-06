@@ -361,6 +361,9 @@ namespace opentuner
             splitContainer1.Panel1.Controls.Add(_tab_strip);   // added after the TabControl (Dock Fill), so it docks at the top
 
             BuildMuteAllButton();
+            WireSplitterReset(splitContainer3, splitContainer3_MouseDoubleClick);
+            WireSplitterReset(splitContainer4, splitContainer4_MouseDoubleClick);
+            WireSplitterReset(splitContainer5, splitContainer5_MouseDoubleClick);
             DarkTheme.Apply(this, menuStrip1);
             DarkTheme.DarkScrollBars(PropertiesPage);   // the page of the first board scrolls itself; further boards have their own panel (#272)
 
@@ -2024,7 +2027,17 @@ namespace opentuner
                     {
                         // three streams under the large one: the right field of the bottom row is split in two
                         splitContainer5.Panel2Collapsed = false;
-                        _extra_bottom_split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+                        // looks like the other splitters of the video area (dark bar, black panels, same width)
+                        _extra_bottom_split = new SplitContainer
+                        {
+                            Dock = DockStyle.Fill,
+                            Orientation = Orientation.Vertical,
+                            BackColor = splitContainer5.BackColor,
+                            SplitterWidth = splitContainer5.SplitterWidth
+                        };
+                        WireSplitterReset(_extra_bottom_split, extra_bottom_split_MouseDoubleClick);
+                        _extra_bottom_split.Panel1.BackColor = splitContainer5.Panel1.BackColor;
+                        _extra_bottom_split.Panel2.BackColor = splitContainer5.Panel2.BackColor;
                         splitContainer5.Panel2.Controls.Add(_extra_bottom_split);
                         PlaceVideo(splitContainer5.Panel1, _video_parts[others[0]]);
                         PlaceVideo(_extra_bottom_split.Panel1, _video_parts[others[1]]);
@@ -2792,6 +2805,26 @@ namespace opentuner
 
         }
 
+        // double click on the bar of a splitter (the handlers were never connected before): the fields get equal sizes again.
+        // Both events are used (a SplitContainer does not always raise the double click for its bar); one double click runs it once.
+        private static void WireSplitterReset(SplitContainer splitter, MouseEventHandler reset)
+        {
+            DateTime last = DateTime.MinValue;
+            MouseEventHandler guarded = (s, e) =>
+            {
+                if (!splitter.SplitterRectangle.Contains(e.Location) || (DateTime.Now - last).TotalMilliseconds < 400)
+                    return;
+                last = DateTime.Now;
+                reset(s, e);
+            };
+            splitter.MouseDoubleClick += guarded;
+            splitter.MouseDown += (s, e) =>
+            {
+                if (e.Clicks == 2)
+                    guarded(s, e);
+            };
+        }
+
         private void splitContainer3_MouseDoubleClick(object sender, MouseEventArgs e)
         {
             ResetRowSplitter();
@@ -2814,7 +2847,24 @@ namespace opentuner
             ResetRowSplitter();
             if (splitContainer4.Panel2Collapsed == false)
                 splitContainer4.SplitterDistance = (int)(splitContainer4.Width * 0.5);
-            splitContainer5.SplitterDistance = (int)(splitContainer5.Width * 0.5);
+            ResetBottomRowSplitters();
+        }
+
+        // large view with three streams below: the bottom row gets three equal fields, otherwise two
+        private void ResetBottomRowSplitters()
+        {
+            if (_extra_bottom_split != null)
+            {
+                splitContainer5.SplitterDistance = Math.Max(1, splitContainer5.Width / 3);
+                _extra_bottom_split.SplitterDistance = Math.Max(1, _extra_bottom_split.Width / 2);
+            }
+            else
+                splitContainer5.SplitterDistance = (int)(splitContainer5.Width * 0.5);
+        }
+
+        private void extra_bottom_split_MouseDoubleClick(object sender, MouseEventArgs e)
+        {
+            splitContainer5_MouseDoubleClick(sender, e);
         }
 
         private void hidePanelToolStripMenuItem_Click(object sender, EventArgs e)
