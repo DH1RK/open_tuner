@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Linq;
+using System.Net;
 using System.Windows.Forms;
 
 namespace opentuner.MediaSources.WinterHill
@@ -22,9 +24,49 @@ namespace opentuner.MediaSources.WinterHill
             txtUDPBasePort.Text = _settings.WinterHillUdpBasePort.ToString();
             txtUDPIP.Text = _settings.WinterHillUdpHost.ToString();
 
+            chkSecondPicoTuner.Checked = _settings.SecondPicoTuner;
+            txtSecondUDPIP.Text = _settings.WinterHillUdpHost2;
+            txtSecondUDPBasePort.Text = _settings.WinterHillUdpBasePort2.ToString();
+            EnableSecondPicoTunerFields();
+
             TextBox[] offset_boxes = FreqOffsetBoxes();
             for (int tuner = 0; tuner < offset_boxes.Length; tuner++)
                 offset_boxes[tuner].Text = _settings.DefaultOffset[tuner].ToString();
+        }
+
+        private void EnableSecondPicoTunerFields()
+        {
+            txtSecondUDPIP.Enabled = chkSecondPicoTuner.Checked;
+            txtSecondUDPBasePort.Enabled = chkSecondPicoTuner.Checked;
+        }
+
+        private void chkSecondPicoTuner_CheckedChanged(object sender, EventArgs e)
+        {
+            EnableSecondPicoTunerFields();
+        }
+
+        // the ports this PC listens on for a PicoTuner: status and the TS of its two receivers
+        private static int[] ListenPorts(int base_port)
+        {
+            return new int[] { base_port + 1, base_port + 41, base_port + 42 };
+        }
+
+        // null if the two PicoTuners can be used together, otherwise what is wrong
+        private static string CheckSecondPicoTuner(string first_ip, int first_base_port, string second_ip, int second_base_port)
+        {
+            if (!IPAddress.TryParse(first_ip, out IPAddress first) || !IPAddress.TryParse(second_ip, out IPAddress second))
+                return "The IP address of a PicoTuner is not valid.";
+
+            if (first.Equals(second))
+                return "The two PicoTuners need different IP addresses.";
+
+            if (ListenPorts(first_base_port).Concat(ListenPorts(second_base_port)).Any(port => port < 1 || port > 65535))
+                return "A base port is out of range.";
+
+            if (ListenPorts(first_base_port).Intersect(ListenPorts(second_base_port)).Any())
+                return "The base ports of the two PicoTuners overlap. Use for example 9900 and 9910.";
+
+            return null;
         }
 
         private TextBox[] FreqOffsetBoxes()
@@ -63,6 +105,25 @@ namespace opentuner.MediaSources.WinterHill
                 return;
             }
 
+            int second_base_port = _settings.WinterHillUdpBasePort2;
+
+            // the fields of the second PicoTuner are only checked while it is used
+            if (chkSecondPicoTuner.Checked)
+            {
+                if (!int.TryParse(txtSecondUDPBasePort.Text, out second_base_port))
+                {
+                    MessageBox.Show("UDP Base Port of the second PicoTuner is not valid");
+                    return;
+                }
+
+                string problem = CheckSecondPicoTuner(txtUDPIP.Text.Trim(), udpbaseport, txtSecondUDPIP.Text.Trim(), second_base_port);
+                if (problem != null)
+                {
+                    MessageBox.Show(problem);
+                    return;
+                }
+            }
+
             TextBox[] offset_boxes = FreqOffsetBoxes();
             uint[] offsets = new uint[offset_boxes.Length];
 
@@ -84,6 +145,9 @@ namespace opentuner.MediaSources.WinterHill
 
             _settings.WinterHillUdpBasePort = udpbaseport;
             _settings.WinterHillUdpHost = txtUDPIP.Text;
+            _settings.SecondPicoTuner = chkSecondPicoTuner.Checked;
+            _settings.WinterHillUdpHost2 = txtSecondUDPIP.Text.Trim();
+            _settings.WinterHillUdpBasePort2 = second_base_port;
             _settings.DefaultInterface = (byte)comboDefaultInterface.SelectedIndex;
             
             DialogResult = DialogResult.OK;

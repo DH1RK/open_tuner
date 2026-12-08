@@ -103,16 +103,14 @@ namespace opentuner.MediaSources.WinterHill
                     hw_device = 1;
 
                     break;
-                case 2: // udp pico wh
-                    udp_port = _settings.WinterHillUdpBasePort;
-                    ConnectWinterHillUDP(udp_port + 1);
-
-                    UDPSetVoltage(0, _settings.LNBVoltage[0]);
-                    UDPSetVoltage(1, _settings.LNBVoltage[1]);
-
-
-                    ts_devices = 2;
+                case 2: // udp pico wh, one or two devices (#301)
+                    ts_devices = _settings.SecondPicoTuner ? 2 * ReceiversPerPicoTuner : ReceiversPerPicoTuner;
                     hw_device = 2;
+
+                    ConnectWinterHillUDP();
+
+                    for (int plug = 0; plug < ts_devices; plug++)
+                        UDPSetVoltage(plug, LnbVoltages(plug / ReceiversPerPicoTuner)[plug % ReceiversPerPicoTuner]);
                     break;
             }
 
@@ -128,7 +126,10 @@ namespace opentuner.MediaSources.WinterHill
 
             for (int c = 0; c < ts_devices; c++)
             {
-                int port = udp_port + 41 + c;
+                // every PicoTuner has its own base port, the websocket variant one for all receivers
+                int port = hw_device == 2
+                    ? UdpBasePort(c / ReceiversPerPicoTuner) + 41 + c % ReceiversPerPicoTuner
+                    : udp_port + 41 + c;
 
                 Log.Information("TS UDP Ports: " + port.ToString());
 
@@ -373,7 +374,7 @@ namespace opentuner.MediaSources.WinterHill
             return "WinterHill Client, Compatible with:" +
             Environment.NewLine + Environment.NewLine +
             "ZR6TG - WH Variant (websocket)" + Environment.NewLine +
-            "G4EWJ - PicoTuner WH (Ethernet)" + Environment.NewLine;
+            "G4EWJ - PicoTuner WH (Ethernet), one or two" + Environment.NewLine;
 
         }
 
@@ -382,7 +383,7 @@ namespace opentuner.MediaSources.WinterHill
             switch (hw_device)
             {
                 case 1: return "WinterHill (ZR6TG Variant)";
-                case 2: return "PicoTuner (G4EWJ Ethernet WH)";
+                case 2: return (ts_devices > ReceiversPerPicoTuner ? "2 x " : "") + "PicoTuner (G4EWJ Ethernet WH)";
             }
 
             return "Unknown";
@@ -402,8 +403,7 @@ namespace opentuner.MediaSources.WinterHill
         {
             if (Override)
             {
-//                for (int i = 0; i < _settings.DefaultMuted.Count(); i++)
-                for (int i = 0; i < hw_device; i++)
+                for (int i = 0; i < ts_devices; i++)
                 {
                     preMute[i] = (int)_settings.DefaultVolume[i];                           // save DefaultVolume in preMute
                     _tuner_properties[i].UpdateValue("volume_slider_" + i.ToString(), "0"); // side effect: will set DefaultVolume to 0
