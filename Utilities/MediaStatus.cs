@@ -95,6 +95,22 @@ namespace opentuner
             return private_data ? "0x06 (private data)" : "";
         }
 
+        // What the "Video Resolution" property shows: the size the media player reported; if it knows none, the size from the
+        // AV1 sequence header of the TS analysis, as long as the stream still has an AV1 PID (issue #305).
+        public static string VideoResolutionText(string player_resolution, TSAnalysis analysis)
+        {
+            if (!string.IsNullOrEmpty(player_resolution) || analysis.Pids == null || analysis.Av1Width <= 0)
+                return player_resolution;
+
+            foreach (TSPidInfo pid in analysis.Pids)
+            {
+                if (pid.StreamType == TSAnalyzer.StreamTypeAv1)
+                    return analysis.Av1Width + " x " + analysis.Av1Height;
+            }
+
+            return player_resolution;
+        }
+
         // The same for the audio codec (VLC: FourCC like "mpga"/"mp4a", FFMPEG/MPV: ffmpeg names like "mp2"/"aac_latm").
         // "mpga" is VLC's name for MPEG audio of any layer; it is shown as MP2, the audio of the DVB-S beacons.
         public static string AudioCodecDisplayName(string codec)

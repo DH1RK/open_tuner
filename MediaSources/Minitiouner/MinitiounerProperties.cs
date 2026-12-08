@@ -761,6 +761,17 @@ namespace opentuner.MediaSources.Minitiouner
             nim_thread?.UpdateServiceName(tuner - 1, ts_status.ServiceName);
         }
 
+        // AV1 in the transport stream (#305): codec and size from the TS analysis, without waiting for the media player.
+        // Called before the "not locked" branch of the status update, which clears the fields again.
+        private void ShowAv1Info(DynamicPropertyGroup properties, TSParserThread parser)
+        {
+            if (parser == null || !parser.Analyzer.TryGetAv1Size(out int width, out int height))
+                return;
+
+            properties.UpdateValue("video_codec", "AV1");
+            properties.UpdateValue("video_resolution", width + " x " + height);
+        }
+
         private void UpdateMediaProperties(int player, MediaStatus media_status)
         {
             int tuner = player + 1;
@@ -772,8 +783,9 @@ namespace opentuner.MediaSources.Minitiouner
             string video_res = media_status.ResolutionText();
 
             TSParserThread parser = player == 0 ? ts_parser_thread : ts_parser_thread2;
-            _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, parser != null ? parser.Analyzer.Get() : default(TSAnalysis)));
-            _tuner.UpdateValue("video_resolution", video_res);
+            TSAnalysis analysis = parser != null ? parser.Analyzer.Get() : default(TSAnalysis);
+            _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, analysis));
+            _tuner.UpdateValue("video_resolution", MediaStatus.VideoResolutionText(video_res, analysis));
             _tuner.UpdateValue("audio_info", media_status.AudioInfoText());
 
             if (player == 0) last_video_codec_0 = media_status.VideoCodec;
@@ -987,6 +999,7 @@ namespace opentuner.MediaSources.Minitiouner
             _tuner1_properties.UpdateValue("requested_freq_1", "(" + GetFrequency(0, true).ToString("N0") + ") (" + GetFrequency(0, false).ToString("N0") + ") kHz");
             _tuner1_properties.UpdateValue("rf_input", nim.InputName(new_status.T1P2_rf_input));
             _tuner1_properties.UpdateValue("stream_format", lookups.stream_format_lookups[Convert.ToInt32(new_status.T1P2_stream_format)].ToString());
+            ShowAv1Info(_tuner1_properties, ts_parser_thread);
             _tuner1_properties.UpdateValue("offset", current_offset_0.ToString() + " kHz");
 
             // clear ts data if not locked onto signal
@@ -1116,6 +1129,7 @@ namespace opentuner.MediaSources.Minitiouner
 
                 _tuner2_properties.UpdateValue("rf_input", nim.InputName(new_status.T2P1_rf_input));
                 _tuner2_properties.UpdateValue("stream_format", lookups.stream_format_lookups[Convert.ToInt32(new_status.T2P1_stream_format)].ToString());
+                ShowAv1Info(_tuner2_properties, ts_parser_thread2);
                 _tuner2_properties.UpdateValue("offset", current_offset_1.ToString() + " kHz");
 
 
