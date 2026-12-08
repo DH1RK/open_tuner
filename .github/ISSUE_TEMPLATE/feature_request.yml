@@ -7,6 +7,7 @@ body:
     attributes:
       label: Release you are using
       options:
+        - R01.01
         - R01.00
         - D01.03
         - D01.02
