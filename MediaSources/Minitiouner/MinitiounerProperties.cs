@@ -934,7 +934,7 @@ namespace opentuner.MediaSources.Minitiouner
                 UpdateFoundPids(0);
             _frequency_1?.Update(new_status.T1P2_demod_status, new_status.T1P2_frequency_carrier_offset,
                                  new_status.T1P2_carrier_low_hz, new_status.T1P2_carrier_up_hz, new_status.T1P2_symbol_rate,
-                                 (double)current_frequency_0 + current_offset_0, current_frequency_0, new_status.T1P2_agc2_gain);
+                                 (double)current_frequency_0 + current_offset_0, current_frequency_0, new_status.T1P2_agc2_gain, new_status.T1P2_dstatus);
             if (_expert_2 != null)
             {
                 _expert_2.MclkHz = new_status.mclk_hz;
@@ -960,7 +960,7 @@ namespace opentuner.MediaSources.Minitiouner
                 UpdateFoundPids(1);
             _frequency_2?.Update(new_status.T2P1_demod_status, new_status.T2P1_frequency_carrier_offset,
                                  new_status.T2P1_carrier_low_hz, new_status.T2P1_carrier_up_hz, new_status.T2P1_symbol_rate,
-                                 (double)current_frequency_1 + current_offset_1, current_frequency_1, new_status.T2P1_agc2_gain);
+                                 (double)current_frequency_1 + current_offset_1, current_frequency_1, new_status.T2P1_agc2_gain, new_status.T2P1_dstatus);
 
             // tuner 1 properties  *************
             _tuner1_properties.UpdateValue("demodstate", lookups.demod_state_lookup[new_status.T1P2_demod_status]);

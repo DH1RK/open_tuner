@@ -173,6 +173,23 @@ namespace opentuner.MediaSources.Minitiouner
                 change_frequency(1, current_frequency_1, current_sr_1, current_rf_input_1, current_tone_22kHz_1, current_lnba_psu, current_lnbb_psu);
         }
 
+        // QO-100 wideband transponder, receive frequency in kHz: only DVB-S2 is used there.
+        private const long Qo100WidebandLowKHz = 10491000;
+        private const long Qo100WidebandHighKHz = 10499500;
+
+        // The DVB mode the demodulator searches for a tune to this tuner frequency (kHz, without the LNB offset). In the QO-100
+        // range "automatic" means DVB-S2 only: searching DVB-S as well often keeps a narrow signal from getting a carrier lock (#297).
+        private byte SearchedDvbMode(int device, uint frequency)
+        {
+            long receive_khz = (long)frequency + (device == 0 ? current_offset_0 : current_offset_1);
+
+            if (dvb_mode[device] != 0 || receive_khz < Qo100WidebandLowKHz || receive_khz > Qo100WidebandHighKHz)
+                return dvb_mode[device];
+
+            Log.Information("Tuner {0}: DVB mode auto (QO-100: DVB-S2 only), receive frequency {1} kHz", device + 1, receive_khz);
+            return 2;
+        }
+
         // ---- Memories M1 .. M4 (Special tab) ------------------------------------------------------------------------------
         private const int MemorySlots = 7;   // M1 .. M7, as many as FrequencyTunerView.MemoryButtons
 
@@ -1054,7 +1071,7 @@ namespace opentuner.MediaSources.Minitiouner
             newConfig.lnba_psu = lnbA_supply;
             newConfig.lnbb_psu = lnbB_supply;
             newConfig.capture_range_khz = capture_range_khz[device];
-            newConfig.dvb_mode = dvb_mode[device];
+            newConfig.dvb_mode = SearchedDvbMode(device, freq);
             newConfig.wide_scan = wide_scan[device];
             newConfig.modcod_list = ModcodList(device);
             newConfig.freq_correction_khz = CorrectionKHz(device, freq);
@@ -1194,6 +1211,47 @@ namespace opentuner.MediaSources.Minitiouner
         // the last state of each tuner while it was locked (a status object is made per poll)
         private TunerStatus _last_locked_status_t1p2, _last_locked_status_t2p1;
 
+        // Diagnostics for "locked but no video" (--debuglevel 1): once a second per locked tuner the state of the
+        // demodulator and the error correction next to the TS bytes read from the board since the last line. No bytes
+        // while MER and packet delineator look good points to the USB side, otherwise to the chip.
+        private const long TsDiagIntervalMs = 1000;
+        private readonly long[] _ts_diag_last_ms = new long[2];
+        private readonly long[] _ts_diag_last_bytes = new long[2];
+
+        private void LogTsDiagnostics(TunerStatus s, int tuner, bool locked)
+        {
+            TSThread thread = tuner == 0 ? ts_thread : ts_thread2;
+            if (thread == null || !Log.IsEnabled(Serilog.Events.LogEventLevel.Debug))
+                return;
+
+            long now = Environment.TickCount64;
+            long elapsed_ms = now - _ts_diag_last_ms[tuner];
+            if (elapsed_ms < TsDiagIntervalMs)
+                return;
+
+            long total_bytes = thread.TotalBytesRead;
+            long new_bytes = total_bytes - _ts_diag_last_bytes[tuner];
+            _ts_diag_last_ms[tuner] = now;
+            _ts_diag_last_bytes[tuner] = total_bytes;
+
+            if (!locked)
+                return;
+
+            bool first = tuner == 0;
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            Log.Debug("TS diag (" + TunerLabel(tuner) + "): " + new_bytes + " bytes in " + elapsed_ms + " ms"
+                + ", demod " + (first ? s.T1P2_demod_status : s.T2P1_demod_status)
+                + ", modcod " + (first ? s.T1P2_modcode : s.T2P1_modcode)
+                + ", MER " + ((first ? s.T1P2_mer : s.T2P1_mer) / 10.0).ToString("0.0", c) + " dB"
+                + ", DSTATUS 0x" + (first ? s.T1P2_dstatus : s.T2P1_dstatus).ToString("X2")
+                + ", PDEL 0x" + (first ? s.T1P2_pdelstatus1 : s.T2P1_pdelstatus1).ToString("X2")
+                + ", LDPC iterations " + (first ? s.T1P2_ldpc_iterations : s.T2P1_ldpc_iterations)
+                + "/" + (first ? s.T1P2_ldpc_max_iterations : s.T2P1_ldpc_max_iterations)
+                + ", LDPC errors " + s.errors_ldpc_count
+                + ", BCH errors " + (first ? s.T1P2_errors_bch_count : s.T2P1_errors_bch_count)
+                + ", BCHERR 0x" + s.bcherr.ToString("X2"));
+        }
+
         private void HandleNimStatus(TunerStatus nim_status)
         {
             _last_status = nim_status;
@@ -1272,6 +1330,10 @@ namespace opentuner.MediaSources.Minitiouner
                 _last_locked_status_t1p2 = nim_status;
             if (T2P1Locked)
                 _last_locked_status_t2p1 = nim_status;
+
+            LogTsDiagnostics(nim_status, 0, T1P2locked);
+            if (GetVideoSourceCount() == 2)
+                LogTsDiagnostics(nim_status, 1, T2P1Locked);
 
             // update properties
             UpdateTunerProperties(nim_status);
