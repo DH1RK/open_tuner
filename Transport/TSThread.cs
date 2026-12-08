@@ -36,6 +36,10 @@ namespace opentuner
 
         public long ConsumerDroppedBytes { get { return DroppedBytesOfConsumers(); } }
 
+        // All TS bytes the source has delivered so far, before the PID filter (diagnostics: locked but no TS).
+        private long total_bytes_read = 0;
+        public long TotalBytesRead { get { return Interlocked.Read(ref total_bytes_read); } }
+
         private long DroppedBytesOfConsumers()
         {
             long dropped = 0;
@@ -165,6 +169,8 @@ namespace opentuner
 
                         if (dataRead > 0)
                         {
+                            Interlocked.Add(ref total_bytes_read, dataRead);
+
                             long dropped_before = DroppedBytesOfConsumers();
 
                             // the first consumer is the media player: through the PID filter

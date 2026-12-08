@@ -300,6 +300,7 @@ namespace opentuner.MediaSources.Minitiouner
         private readonly RadioButton _mode_s = new RadioButton();
         private readonly RadioButton _mode_s2 = new RadioButton();
         private readonly RadioButton _mode_auto = new RadioButton();
+        private Color _mode_text_color;             // text colour of a mode button before it turned green
         private bool _mode_loading = false;
 
         // a DVB mode was picked by the user
@@ -548,9 +549,9 @@ namespace opentuner.MediaSources.Minitiouner
                 dvb.Controls.Add(radio);
             }
 
-            tips.SetToolTip(_mode_s, "Search DVB-S only (the demodulator no longer looks for DVB-S2).");
-            tips.SetToolTip(_mode_s2, "Search DVB-S2 only (the demodulator no longer looks for DVB-S).");
-            tips.SetToolTip(_mode_auto, "Search both standards (the default).");
+            tips.SetToolTip(_mode_s, "Search DVB-S only (the demodulator no longer looks for DVB-S2). Green: the demodulator has detected DVB-S, even if the carrier is not locked yet.");
+            tips.SetToolTip(_mode_s2, "Search DVB-S2 only (the demodulator no longer looks for DVB-S). Green: the demodulator has detected DVB-S2, even if the carrier is not locked yet.");
+            tips.SetToolTip(_mode_auto, "The default. Searches both standards, except in the QO-100 wideband range (10491 to 10499.5 MHz): DVB-S2 only there. Select DVB-S by hand if needed.");
             _mode_auto.Checked = true;
             row.Controls.Add(dvb);
 
@@ -877,11 +878,19 @@ namespace opentuner.MediaSources.Minitiouner
             return text;
         }
 
-        // demod_status: 2 = DVB-S2 locked, 3 = DVB-S locked. carrier_offset_hz: CFR in Hz, carrier_low_hz /
+        // demod_status: 2 = DVB-S2 detected, 3 = DVB-S detected. carrier_offset_hz: CFR in Hz, carrier_low_hz /
         // carrier_up_hz: search range CFRLOW / CFRUP in Hz. symbol_rate: measured symbol rate in Hz.
-        public void Update(byte demod_status, int carrier_offset_hz, int carrier_low_hz, int carrier_up_hz, uint symbol_rate, double nominal_khz, double if_khz, ushort agc2)
+        // dstatus: the DSTATUS register, null if the source does not report it. The demodulator reports a standard before
+        // the carrier is locked, so "locked" additionally needs CAR_LOCK and LOCK_DEFINITIF when DSTATUS is known.
+        public void Update(byte demod_status, int carrier_offset_hz, int carrier_low_hz, int carrier_up_hz, uint symbol_rate, double nominal_khz, double if_khz, ushort agc2, byte? dstatus = null)
         {
-            bool locked = demod_status == stv0910.DEMOD_S || demod_status == stv0910.DEMOD_S2;
+            const byte CarrierLocked = 0x80 | 0x08;     // DSTATUS: CAR_LOCK | LOCK_DEFINITIF
+            bool detected_s = demod_status == stv0910.DEMOD_S;
+            bool detected_s2 = demod_status == stv0910.DEMOD_S2;
+            bool locked = (detected_s || detected_s2) && (dstatus == null || (dstatus.Value & CarrierLocked) == CarrierLocked);
+
+            MarkDetected(_mode_s, detected_s);
+            MarkDetected(_mode_s2, detected_s2);
 
             SetText(_agc2_label, "Channel level (AGC2):  " + agc2 + (agc2 < 40 ? "   (signal in the channel)" : ""));
             _if_khz = if_khz;
@@ -909,6 +918,31 @@ namespace opentuner.MediaSources.Minitiouner
             SetText(_symbol_rate_label, locked
                 ? "Measured symbol rate:  " + (symbol_rate / 1000.0).ToString("N3") + " kS/s"
                 : "Measured symbol rate:  -");
+        }
+
+        // Green text for the detected standard. The normal colour is taken when the text turns green: only then the
+        // design of the window has been applied to the button.
+        private void MarkDetected(Control control, bool detected)
+        {
+            if (!control.IsHandleCreated || control.IsDisposed || detected == (control.ForeColor == Color.LimeGreen))
+                return;
+
+            try
+            {
+                control.BeginInvoke((MethodInvoker)(() =>
+                {
+                    if (detected && control.ForeColor != Color.LimeGreen)
+                    {
+                        _mode_text_color = control.ForeColor;
+                        control.ForeColor = Color.LimeGreen;
+                    }
+                    else if (!detected && control.ForeColor == Color.LimeGreen)
+                        control.ForeColor = _mode_text_color;
+                }));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is ObjectDisposedException)
+            {
+            }
         }
 
         private static void SetText(Control control, string text)
