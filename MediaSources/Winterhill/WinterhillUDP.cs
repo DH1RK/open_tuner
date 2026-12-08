@@ -11,16 +11,38 @@ namespace opentuner.MediaSources.WinterHill
     {
         UdpClient WH_Client = new UdpClient();
 
-        UDPClient longmynd_status;
+        // One or two PicoTuners on Ethernet (#301). Each has its own IP address and base port and two receivers: receivers 1
+        // and 2 belong to the first one, 3 and 4 to the second one.
+        private const int ReceiversPerPicoTuner = 2;
 
-        public void ConnectWinterHillUDP(int port)
+        private readonly UDPClient[] _status_clients = new UDPClient[2];     // one status listener per PicoTuner
+
+        private string UdpHost(int unit)
         {
+            return unit == 0 ? _settings.WinterHillUdpHost : _settings.WinterHillUdpHost2;
+        }
 
-            longmynd_status = new UDPClient(port);
+        private int UdpBasePort(int unit)
+        {
+            return unit == 0 ? _settings.WinterHillUdpBasePort : _settings.WinterHillUdpBasePort2;
+        }
 
-            longmynd_status.DataReceived += Longmynd_status_DataReceived;
-            longmynd_status.ConnectionStatusChanged += Longmynd_status_ConnectionStatusChanged;
-            longmynd_status.Connect();
+        private uint[] LnbVoltages(int unit)
+        {
+            return unit == 0 ? _settings.LNBVoltage : _settings.LNBVoltage2;
+        }
+
+        private void ConnectWinterHillUDP()
+        {
+            for (int unit = 0; unit < ts_devices / ReceiversPerPicoTuner; unit++)
+            {
+                Log.Information("PicoTuner " + (unit + 1) + ": " + UdpHost(unit) + ", base port " + UdpBasePort(unit));
+
+                _status_clients[unit] = new UDPClient(UdpBasePort(unit) + 1, unit);     // the ID says which PicoTuner it is
+                _status_clients[unit].DataReceived += Longmynd_status_DataReceived;
+                _status_clients[unit].ConnectionStatusChanged += Longmynd_status_ConnectionStatusChanged;
+                _status_clients[unit].Connect();
+            }
         }
 
         private void Longmynd_status_ConnectionStatusChanged(object sender, bool connection_status)
@@ -35,7 +57,8 @@ namespace opentuner.MediaSources.WinterHill
 
         public void DisconnectWinterHillUDP()
         {
-            longmynd_status?.Close();
+            foreach (var status_client in _status_clients)
+                status_client?.Close();
         }
 
         private void Longmynd_status_DataReceived(object sender, byte[] e)
@@ -44,7 +67,8 @@ namespace opentuner.MediaSources.WinterHill
 
             var data = Encoding.ASCII.GetString(e);
 
-            int udp_base_port = _settings.WinterHillUdpBasePort;
+            int unit = ((UDPClient)sender).getID();
+            int udp_base_port = UdpBasePort(unit);
 
             string[] status_strings = data.Split('\n');
 
@@ -184,20 +208,22 @@ namespace opentuner.MediaSources.WinterHill
 
             mm.rx[receiver].rx = receiver;
 
-            UpdateInfo(mm);
+            UpdateInfo(mm, unit * ReceiversPerPicoTuner);
         }
 
 
+        // plug 0 and 1: LNB-A and LNB-B of the first PicoTuner, 2 and 3: of the second one
         public void UDPSetVoltage(int plug, uint voltage)
         {
-            int base_port = _settings.WinterHillUdpBasePort;
+            int unit = plug / ReceiversPerPicoTuner;
+            int local_plug = plug % ReceiversPerPicoTuner;
 
-            IPEndPoint WinterHill_end_point = new IPEndPoint(IPAddress.Parse(_settings.WinterHillUdpHost), base_port + 21);
+            IPEndPoint WinterHill_end_point = new IPEndPoint(IPAddress.Parse(UdpHost(unit)), UdpBasePort(unit) + 21);
 
             string command2 = "";
             string vg = "vgx";
 
-            if (plug == 0)
+            if (local_plug == 0)
             {
                 vg = "vgx";
             }
@@ -212,7 +238,7 @@ namespace opentuner.MediaSources.WinterHill
                 case 18: command2 = ("[to@wh] " + vg + "=HI"); break;
             }
 
-            _settings.LNBVoltage[plug] = voltage;
+            LnbVoltages(unit)[local_plug] = voltage;
 
             Log.Information(command2);
 
@@ -230,13 +256,17 @@ namespace opentuner.MediaSources.WinterHill
 
         public void UDPSetFrequency(int device, int freq, int sr)
         {
-            int base_port = _settings.WinterHillUdpBasePort + ( device == 0 ? 21 :  22);
+            int unit = device / ReceiversPerPicoTuner;
+            int local_receiver = device % ReceiversPerPicoTuner;
+            string host = UdpHost(unit);
 
-            int receiver_num = (_settings.WinterHillUdpBasePort % 100) + 1 + device;
+            int base_port = UdpBasePort(unit) + 21 + local_receiver;
 
-            IPEndPoint WinterHill_end_point = new IPEndPoint(IPAddress.Parse(_settings.WinterHillUdpHost), base_port );
+            int receiver_num = (UdpBasePort(unit) % 100) + 1 + local_receiver;
 
-            Log.Information("UDP Set Frequency Device: " + device + " : " + _settings.WinterHillUdpHost + " : " + base_port.ToString() );
+            IPEndPoint WinterHill_end_point = new IPEndPoint(IPAddress.Parse(host), base_port );
+
+            Log.Information("UDP Set Frequency Device: " + device + " : " + host + " : " + base_port.ToString() );
             
             try
             {

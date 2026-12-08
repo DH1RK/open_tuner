@@ -46,6 +46,11 @@
             this.txtWHWSBaseUdp = new System.Windows.Forms.TextBox();
             this.label6 = new System.Windows.Forms.Label();
             this.txtUDPBasePort = new System.Windows.Forms.TextBox();
+            this.chkSecondPicoTuner = new opentuner.FlexCheckBox();
+            this.labelSecondUDPIP = new System.Windows.Forms.Label();
+            this.txtSecondUDPIP = new System.Windows.Forms.TextBox();
+            this.labelSecondUDPBasePort = new System.Windows.Forms.Label();
+            this.txtSecondUDPBasePort = new System.Windows.Forms.TextBox();
             this.groupFreqOffsets = new opentuner.Utilities.CustomGroupBox();
             this.labelTuner1FreqOffset = new System.Windows.Forms.Label();
             this.txtTuner1FreqOffset = new System.Windows.Forms.TextBox();
@@ -69,7 +74,7 @@
             this.groupBox1.Controls.Add(this.txtWHWSIp);
             this.groupBox1.Controls.Add(this.label2);
             this.groupBox1.Controls.Add(this.txtWHWSPort);
-            this.groupBox1.Location = new System.Drawing.Point(12, 315);
+            this.groupBox1.Location = new System.Drawing.Point(12, 299);
             this.groupBox1.Margin = new System.Windows.Forms.Padding(4);
             this.groupBox1.Name = "groupBox1";
             this.groupBox1.Padding = new System.Windows.Forms.Padding(4);
@@ -98,7 +103,7 @@
             // 
             // btnSave
             // 
-            this.btnSave.Location = new System.Drawing.Point(387, 590);
+            this.btnSave.Location = new System.Drawing.Point(387, 574);
             this.btnSave.Margin = new System.Windows.Forms.Padding(4);
             this.btnSave.Name = "btnSave";
             this.btnSave.Size = new System.Drawing.Size(100, 28);
@@ -110,7 +115,7 @@
             // btnCancel
             // 
             this.btnCancel.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-            this.btnCancel.Location = new System.Drawing.Point(279, 590);
+            this.btnCancel.Location = new System.Drawing.Point(279, 574);
             this.btnCancel.Margin = new System.Windows.Forms.Padding(4);
             this.btnCancel.Name = "btnCancel";
             this.btnCancel.Size = new System.Drawing.Size(100, 28);
@@ -125,14 +130,14 @@
             this.groupBox2.Controls.Add(this.label4);
             this.groupBox2.Location = new System.Drawing.Point(12, 12);
             this.groupBox2.Name = "groupBox2";
-            this.groupBox2.Size = new System.Drawing.Size(472, 153);
+            this.groupBox2.Size = new System.Drawing.Size(472, 70);
             this.groupBox2.TabIndex = 9;
             this.groupBox2.TabStop = false;
             this.groupBox2.Text = "General";
             // 
             // btnBroadcastListener
             // 
-            this.btnBroadcastListener.Location = new System.Drawing.Point(13, 590);
+            this.btnBroadcastListener.Location = new System.Drawing.Point(13, 574);
             this.btnBroadcastListener.Name = "btnBroadcastListener";
             this.btnBroadcastListener.Size = new System.Drawing.Size(231, 28);
             this.btnBroadcastListener.TabIndex = 2;
@@ -187,9 +192,14 @@
             this.groupBox3.Controls.Add(this.txtUDPIP);
             this.groupBox3.Controls.Add(this.txtUDPBasePort);
             this.groupBox3.Controls.Add(this.label5);
-            this.groupBox3.Location = new System.Drawing.Point(12, 171);
+            this.groupBox3.Controls.Add(this.chkSecondPicoTuner);
+            this.groupBox3.Controls.Add(this.labelSecondUDPIP);
+            this.groupBox3.Controls.Add(this.txtSecondUDPIP);
+            this.groupBox3.Controls.Add(this.labelSecondUDPBasePort);
+            this.groupBox3.Controls.Add(this.txtSecondUDPBasePort);
+            this.groupBox3.Location = new System.Drawing.Point(12, 88);
             this.groupBox3.Name = "groupBox3";
-            this.groupBox3.Size = new System.Drawing.Size(471, 137);
+            this.groupBox3.Size = new System.Drawing.Size(471, 205);
             this.groupBox3.TabIndex = 10;
             this.groupBox3.TabStop = false;
             this.groupBox3.Text = "WinterHill (PicoTuner Ethernet)";
@@ -246,6 +256,49 @@
             this.txtUDPBasePort.Size = new System.Drawing.Size(113, 22);
             this.txtUDPBasePort.TabIndex = 14;
             //
+            // chkSecondPicoTuner
+            //
+            this.chkSecondPicoTuner.AutoSize = true;
+            this.chkSecondPicoTuner.Location = new System.Drawing.Point(27, 100);
+            this.chkSecondPicoTuner.Name = "chkSecondPicoTuner";
+            this.chkSecondPicoTuner.Size = new System.Drawing.Size(240, 22);
+            this.chkSecondPicoTuner.TabIndex = 16;
+            this.chkSecondPicoTuner.Text = "Second PicoTuner (4 receivers)";
+            this.chkSecondPicoTuner.UseVisualStyleBackColor = true;
+            this.chkSecondPicoTuner.CheckedChanged += new System.EventHandler(this.chkSecondPicoTuner_CheckedChanged);
+            //
+            // labelSecondUDPIP
+            //
+            this.labelSecondUDPIP.AutoSize = true;
+            this.labelSecondUDPIP.Location = new System.Drawing.Point(24, 136);
+            this.labelSecondUDPIP.Name = "labelSecondUDPIP";
+            this.labelSecondUDPIP.Size = new System.Drawing.Size(90, 16);
+            this.labelSecondUDPIP.TabIndex = 17;
+            this.labelSecondUDPIP.Text = "2. IP Address:";
+            //
+            // txtSecondUDPIP
+            //
+            this.txtSecondUDPIP.Location = new System.Drawing.Point(191, 133);
+            this.txtSecondUDPIP.Name = "txtSecondUDPIP";
+            this.txtSecondUDPIP.Size = new System.Drawing.Size(206, 22);
+            this.txtSecondUDPIP.TabIndex = 18;
+            //
+            // labelSecondUDPBasePort
+            //
+            this.labelSecondUDPBasePort.AutoSize = true;
+            this.labelSecondUDPBasePort.Location = new System.Drawing.Point(24, 168);
+            this.labelSecondUDPBasePort.Name = "labelSecondUDPBasePort";
+            this.labelSecondUDPBasePort.Size = new System.Drawing.Size(115, 16);
+            this.labelSecondUDPBasePort.TabIndex = 19;
+            this.labelSecondUDPBasePort.Text = "2. Udp Base Port:";
+            //
+            // txtSecondUDPBasePort
+            //
+            this.txtSecondUDPBasePort.Location = new System.Drawing.Point(191, 165);
+            this.txtSecondUDPBasePort.Name = "txtSecondUDPBasePort";
+            this.txtSecondUDPBasePort.Size = new System.Drawing.Size(113, 22);
+            this.txtSecondUDPBasePort.TabIndex = 20;
+            //
             // groupFreqOffsets
             //
             this.groupFreqOffsets.Controls.Add(this.labelTuner1FreqOffset);
@@ -256,7 +309,7 @@
             this.groupFreqOffsets.Controls.Add(this.txtTuner3FreqOffset);
             this.groupFreqOffsets.Controls.Add(this.labelTuner4FreqOffset);
             this.groupFreqOffsets.Controls.Add(this.txtTuner4FreqOffset);
-            this.groupFreqOffsets.Location = new System.Drawing.Point(12, 465);
+            this.groupFreqOffsets.Location = new System.Drawing.Point(12, 449);
             this.groupFreqOffsets.Name = "groupFreqOffsets";
             this.groupFreqOffsets.Size = new System.Drawing.Size(471, 105);
             this.groupFreqOffsets.TabIndex = 6;
@@ -333,7 +386,7 @@
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.AutoSize = true;
             this.CancelButton = this.btnCancel;
-            this.ClientSize = new System.Drawing.Size(501, 631);
+            this.ClientSize = new System.Drawing.Size(501, 615);
             this.ControlBox = false;
             this.Controls.Add(this.groupFreqOffsets);
             this.Controls.Add(this.groupBox3);
@@ -380,6 +433,11 @@
         private System.Windows.Forms.TextBox txtWHWSBaseUdp;
         private System.Windows.Forms.Label label6;
         private System.Windows.Forms.TextBox txtUDPBasePort;
+        private opentuner.FlexCheckBox chkSecondPicoTuner;
+        private System.Windows.Forms.Label labelSecondUDPIP;
+        private System.Windows.Forms.TextBox txtSecondUDPIP;
+        private System.Windows.Forms.Label labelSecondUDPBasePort;
+        private System.Windows.Forms.TextBox txtSecondUDPBasePort;
         private opentuner.Utilities.CustomGroupBox groupFreqOffsets;
         private System.Windows.Forms.Label labelTuner1FreqOffset;
         private System.Windows.Forms.TextBox txtTuner1FreqOffset;

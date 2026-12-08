@@ -191,8 +191,14 @@ namespace opentuner.MediaSources.WinterHill
 
             if (hw_device == 2)
             {
-                _source_properties.AddItem("hw_lnba", "LNB-A Power Supply", _genericContextStrip);
-                _source_properties.AddItem("hw_lnbb", "LNB-B Power Supply", _genericContextStrip);
+                bool two_picotuners = ts_devices > ReceiversPerPicoTuner;
+
+                for (int plug = 0; plug < ts_devices; plug++)
+                {
+                    string input = plug % ReceiversPerPicoTuner == 0 ? "LNB-A" : "LNB-B";
+                    string label = two_picotuners ? "PicoTuner " + (plug / ReceiversPerPicoTuner + 1) + " " + input : input + " Power Supply";
+                    _source_properties.AddItem(LnbKey(plug), label, _genericContextStrip);
+                }
             }
 
             _tuner_forms = new List<TunerControlForm>();
@@ -207,6 +213,19 @@ namespace opentuner.MediaSources.WinterHill
             }
 
             return true;
+        }
+
+        // "hw_lnba" / "hw_lnbb" for the first PicoTuner, "hw_lnba2" / "hw_lnbb2" for the second one
+        private static string LnbKey(int plug)
+        {
+            return (plug % ReceiversPerPicoTuner == 0 ? "hw_lnba" : "hw_lnbb") + (plug < ReceiversPerPicoTuner ? "" : "2");
+        }
+
+        private void AddLnbMenuItems(ContextMenuStrip menu, int unit, LongmyndPropertyCommands off, LongmyndPropertyCommands vertical, LongmyndPropertyCommands horizontal)
+        {
+            menu.Items.Add(ConfigureMenuItem("OFF", off, new int[] { unit, 0 }));
+            menu.Items.Add(ConfigureMenuItem("Switch Vertical", vertical, new int[] { unit, 0 }));
+            menu.Items.Add(ConfigureMenuItem("Switch Horizontal", horizontal, new int[] { unit, 0 }));
         }
 
         private void TunerControl_OnTunerChange(int id, uint freq)
@@ -231,14 +250,14 @@ namespace opentuner.MediaSources.WinterHill
                     break;
 
                 case "hw_lnba":
-                    contextMenuStrip.Items.Add(ConfigureMenuItem("OFF", LongmyndPropertyCommands.LNBA_OFF, new int[] { 0, 0 }));
-                    contextMenuStrip.Items.Add(ConfigureMenuItem("Switch Vertical", LongmyndPropertyCommands.LNBA_VERTICAL, new int[] { 0, 0 }));
-                    contextMenuStrip.Items.Add(ConfigureMenuItem("Switch Horizontal", LongmyndPropertyCommands.LNBA_HORIZONTAL, new int[] { 0, 0 }));
+                case "hw_lnba2":
+                    AddLnbMenuItems(contextMenuStrip, contextMenuStrip.SourceControl.Name == "hw_lnba" ? 0 : 1,
+                        LongmyndPropertyCommands.LNBA_OFF, LongmyndPropertyCommands.LNBA_VERTICAL, LongmyndPropertyCommands.LNBA_HORIZONTAL);
                     break;
                 case "hw_lnbb":
-                    contextMenuStrip.Items.Add(ConfigureMenuItem("OFF", LongmyndPropertyCommands.LNBB_OFF, new int[] { 0, 0 }));
-                    contextMenuStrip.Items.Add(ConfigureMenuItem("Switch Vertical", LongmyndPropertyCommands.LNBB_VERTICAL, new int[] { 0, 0 }));
-                    contextMenuStrip.Items.Add(ConfigureMenuItem("Switch Horizontal", LongmyndPropertyCommands.LNBB_HORIZONTAL, new int[] { 0, 0 }));
+                case "hw_lnbb2":
+                    AddLnbMenuItems(contextMenuStrip, contextMenuStrip.SourceControl.Name == "hw_lnbb" ? 0 : 1,
+                        LongmyndPropertyCommands.LNBB_OFF, LongmyndPropertyCommands.LNBB_VERTICAL, LongmyndPropertyCommands.LNBB_HORIZONTAL);
                     break;
 
                 case "rf_input":
@@ -313,27 +332,27 @@ namespace opentuner.MediaSources.WinterHill
             switch (command)
             {
                 case LongmyndPropertyCommands.LNBA_OFF:
-                    UDPSetVoltage(0, 0);
+                    UDPSetVoltage(option[0] * ReceiversPerPicoTuner, 0);
                     break;
 
                 case LongmyndPropertyCommands.LNBA_VERTICAL:
-                    UDPSetVoltage(0, 13);
+                    UDPSetVoltage(option[0] * ReceiversPerPicoTuner, 13);
                     break;
 
                 case LongmyndPropertyCommands.LNBA_HORIZONTAL:
-                    UDPSetVoltage(0, 18);
+                    UDPSetVoltage(option[0] * ReceiversPerPicoTuner, 18);
                     break;
 
                 case LongmyndPropertyCommands.LNBB_OFF:
-                    UDPSetVoltage(1, 0);
+                    UDPSetVoltage(option[0] * ReceiversPerPicoTuner + 1, 0);
                     break;
 
                 case LongmyndPropertyCommands.LNBB_VERTICAL:
-                    UDPSetVoltage(1, 13);
+                    UDPSetVoltage(option[0] * ReceiversPerPicoTuner + 1, 13);
                     break;
 
                 case LongmyndPropertyCommands.LNBB_HORIZONTAL:
-                    UDPSetVoltage(1, 18);
+                    UDPSetVoltage(option[0] * ReceiversPerPicoTuner + 1, 18);
                     break;
 
 
@@ -617,7 +636,8 @@ namespace opentuner.MediaSources.WinterHill
             last_video_codec[player] = media_status.VideoCodec;
         }
 
-        private void UpdateInfo(monitorMessage mm)
+        // first_receiver: the receiver rx[1] of the message belongs to (2 for the messages of a second PicoTuner)
+        private void UpdateInfo(monitorMessage mm, int first_receiver = 0)
         {
             try
             {
@@ -631,9 +651,10 @@ namespace opentuner.MediaSources.WinterHill
 
                 //Log.Information("REady for info");
 
-                for (int c = 0; c < mm.rx.Length - 1; c++)
+                for (int entry = 0; entry < mm.rx.Length - 1; entry++)
                 {
-                    ReceiverMessage rx = mm.rx[c + 1];
+                    ReceiverMessage rx = mm.rx[entry + 1];
+                    int c = first_receiver + entry;
 
                     // provision for single messages from picotuner ethernet
                     if (rx.rx == 99)
@@ -700,23 +721,23 @@ namespace opentuner.MediaSources.WinterHill
                     
                     if (hw_device == 2)
                     {
-                        for (int counter = 0; counter < 2; counter++)
+                        for (int plug = 0; plug < ts_devices; plug++)
                         {
-                            switch (_settings.LNBVoltage[counter])
+                            switch (LnbVoltages(plug / ReceiversPerPicoTuner)[plug % ReceiversPerPicoTuner])
                             {
                                 case 0:
-                                    _source_properties.UpdateValue(counter == 0 ? "hw_lnba" : "hw_lnbb", "OFF");
+                                    _source_properties.UpdateValue(LnbKey(plug), "OFF");
                                     break;
                                 case 13:
-                                    _source_properties.UpdateValue(counter == 0 ? "hw_lnba" : "hw_lnbb", "Vertical (12V)");
+                                    _source_properties.UpdateValue(LnbKey(plug), "Vertical (12V)");
                                     break;
                                 case 18:
-                                    _source_properties.UpdateValue(counter == 0 ? "hw_lnba" : "hw_lnbb", "Horizontal (18V)");
+                                    _source_properties.UpdateValue(LnbKey(plug), "Horizontal (18V)");
                                     break;
                             }
                         }
                     }
-                    
+
                     _tuner_properties[c].UpdateValue("demodstate", scanstate_lookup[rx.scanstate]);
                     _tuner_properties[c].UpdateValue("mer", rx.mer);
 

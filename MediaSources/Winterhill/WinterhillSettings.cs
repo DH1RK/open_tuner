@@ -12,6 +12,12 @@
         public string WinterHillUdpHost = "192.168.0.124";
         public int WinterHillUdpBasePort = 9900;
 
+        // second PicoTuner on Ethernet in the same instance (#301): receivers 3 and 4
+        public bool SecondPicoTuner = false;
+        public string WinterHillUdpHost2 = "192.168.0.125";
+        public int WinterHillUdpBasePort2 = 9910;
+        public uint[] LNBVoltage2 = new uint[] { 0, 0 };
+
 
         public uint[] RFPort = new uint[] { 0, 0, 0, 0 };
 
