@@ -1188,7 +1188,7 @@ namespace opentuner
                         video_panels[nr].Controls.Add(vlc_video_player);
                     }
 
-                    player = new VLCMediaPlayer(vlc_video_player);
+                    player = new VLCMediaPlayer(vlc_video_player, _settings.av1_ts_convert);
                     player.Initialize(videoSource.GetVideoDataQueue(nr), nr);
                     break;
                     
@@ -1214,7 +1214,7 @@ namespace opentuner
                         video_panels[nr].Controls.Add(ffmpeg_video_player);
                     }
 
-                    player = new FFMPEGMediaPlayer(ffmpeg_video_player, _settings.ffmpeg_latency, _settings.ffmpeg_min_buffer_s);
+                    player = new FFMPEGMediaPlayer(ffmpeg_video_player, _settings.ffmpeg_latency, _settings.ffmpeg_min_buffer_s, _settings.av1_ts_convert);
                     player.Initialize(videoSource.GetVideoDataQueue(nr), nr);
                     break;
 
@@ -1240,7 +1240,7 @@ namespace opentuner
                         video_panels[nr].Controls.Add(mpv_video_player);
                     }
 
-                    player = new MPVMediaPlayer(mpv_video_player.Handle.ToInt64());
+                    player = new MPVMediaPlayer(mpv_video_player.Handle.ToInt64(), _settings.av1_ts_convert);
                     player.Initialize(videoSource.GetVideoDataQueue(nr), nr);
                     break;
             }

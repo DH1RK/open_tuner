@@ -17,11 +17,15 @@ namespace opentuner
         public bool ts_sync = false;
         public bool end = false;
 
-        public TSStreamMediaInput(CircularBuffer _ts_data_queue )
+        private readonly opentuner.Transport.Av1StreamAdapter _av1;
+
+        public TSStreamMediaInput(CircularBuffer _ts_data_queue, bool convert_av1 = false )
         {
             // we can't seek live data
             CanSeek = false;
             ts_data_queue = _ts_data_queue;
+            if (convert_av1)
+                _av1 = new opentuner.Transport.Av1StreamAdapter(_ts_data_queue);   // AV1 in a transport stream goes to VLC as Matroska (#306)
         }
 
         public override bool Open(out ulong size)
@@ -42,6 +46,21 @@ namespace opentuner
 
         public override int Read(IntPtr buf, uint len)
         {
+            if (_av1 != null)
+            {
+                byte[] converted = new byte[len];
+                int n = _av1.Read(converted, 0, (int)len, () => end);
+                if (n == 0)
+                    return 0;
+                if (n > 0)
+                {
+                    Marshal.Copy(converted, 0, buf, n);
+                    return n;
+                }
+                if (_av1.PassThroughStarted)
+                    ts_sync = true;
+            }
+
             int timeout = 0;
 
             // wait for next data

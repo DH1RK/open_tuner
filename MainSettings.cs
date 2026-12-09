@@ -70,6 +70,8 @@ namespace opentuner
         // ffmpeg_min_buffer_s). Read when the player is created, so it takes effect after a restart.
         public int ffmpeg_latency = 0;
         public double ffmpeg_min_buffer_s = 0.3;
+        // AV1 in a transport stream: none of the players knows it, the stream is converted to Matroska for FFMPEG, MPV and VLC (#306)
+        public bool av1_ts_convert = false;
         public bool[] mediaplayer_windowed = { false, false, false, false };
         public string[] streamer_udp_hosts = { "127.0.0.1", "127.0.0.1", "127.0.0.1", "127.0.0.1" };
         public int[] streamer_udp_ports = { 5000, 5001, 5002, 5003 };

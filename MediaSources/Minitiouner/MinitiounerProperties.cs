@@ -675,6 +675,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.ts_tei_errors = h.Transport;
                 data.ts_sync_losses = h.Sync;
                 data.ts_scrambled = h.Scrambled;
+                data.video_codec_label = parser.Analyzer.Av1Label;
             }
 
             if (ts_thread != null)
@@ -769,6 +770,7 @@ namespace opentuner.MediaSources.Minitiouner
                 return;
 
             properties.UpdateValue("video_codec", "AV1");
+            properties.UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(parser.Analyzer.Av1Label));
             properties.UpdateValue("video_resolution", width + " x " + height);
         }
 
@@ -785,6 +787,7 @@ namespace opentuner.MediaSources.Minitiouner
             TSParserThread parser = player == 0 ? ts_parser_thread : ts_parser_thread2;
             TSAnalysis analysis = parser != null ? parser.Analyzer.Get() : default(TSAnalysis);
             _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, analysis));
+            _tuner.UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(analysis.Av1Label));
             _tuner.UpdateValue("video_resolution", MediaStatus.VideoResolutionText(video_res, analysis));
             _tuner.UpdateValue("audio_info", media_status.AudioInfoText());
 
@@ -1011,6 +1014,7 @@ namespace opentuner.MediaSources.Minitiouner
                 _tuner1_properties.UpdateValue("stream_format", "");
 
                 _tuner1_properties.UpdateValue("video_codec", "");
+                _tuner1_properties.UpdateValueTextColor("video_codec", Color.Empty);
                 _tuner1_properties.UpdateValue("video_resolution", "");                    
                 _tuner1_properties.UpdateValue("audio_codec", "");
                 _tuner1_properties.UpdateValue("audio_rate", "");
@@ -1145,6 +1149,7 @@ namespace opentuner.MediaSources.Minitiouner
                     _tuner2_properties.UpdateValue("stream_format", "");
 
                     _tuner2_properties.UpdateValue("video_codec", "");
+                    _tuner2_properties.UpdateValueTextColor("video_codec", Color.Empty);
                     _tuner2_properties.UpdateValue("video_resolution", "");
                     _tuner2_properties.UpdateValue("audio_codec", "");
                     _tuner2_properties.UpdateValue("audio_rate", "");

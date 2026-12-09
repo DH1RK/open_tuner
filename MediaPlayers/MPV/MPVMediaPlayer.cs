@@ -227,8 +227,13 @@ namespace opentuner.MediaPlayers.MPV
 
         }
 
-        public MPVMediaPlayer(Int64 VideoViewHandle)
+        // AV1 in a transport stream is converted to Matroska for mpv (#306), other streams are passed on unchanged
+        private readonly bool _av1_convert;
+        private opentuner.Transport.Av1StreamAdapter _av1;
+
+        public MPVMediaPlayer(Int64 VideoViewHandle, bool av1_convert = false)
         {
+            _av1_convert = av1_convert;
             handler = StreamCBOpenFN;
             handler_ptr = Marshal.GetFunctionPointerForDelegate(handler);
             _videoViewHandle = VideoViewHandle;
@@ -307,6 +312,26 @@ namespace opentuner.MediaPlayers.MPV
 
             try
             {
+                var av1 = _av1;
+                if (av1 != null)
+                {
+                    byte[] converted = new byte[numbytes];
+                    int n = av1.Read(converted, 0, (int)numbytes, () => stopFlag == true || (long)cookie != Interlocked.Read(ref _generation));
+                    if (n == 0)
+                    {
+                        LogStreamEnd((long)cookie, "stopped or newer instance (AV1 converter)");
+                        return 0;
+                    }
+                    if (n > 0)
+                    {
+                        Marshal.Copy(converted, 0, buf, n);
+                        _stream_bytes += n;
+                        return n;
+                    }
+                    if (av1.PassThroughStarted)
+                        ts_sync = true;
+                }
+
                 int timeout = 0;
 
                 while (_videoBuffer.Count < 2000)
@@ -482,6 +507,7 @@ namespace opentuner.MediaPlayers.MPV
             _stream_shifts = 0;
             _stream_end_logged = false;
             _stream_first_read_logged = false;
+            _av1 = _av1_convert ? new opentuner.Transport.Av1StreamAdapter(_videoBuffer) : null;
             _stream_dropped_at_start = _videoBuffer?.DroppedBytes ?? 0;
             Log.Information(LogTag(Interlocked.Read(ref _generation)) + ": play");
 

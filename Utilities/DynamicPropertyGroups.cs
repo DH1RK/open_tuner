@@ -268,6 +268,19 @@ namespace opentuner.Utilities
             }
         }
 
+        // Text colour of the value of the item with this key while running, Color.Empty = the normal colour
+        public void UpdateValueTextColor(string Key, Color Col)
+        {
+            for (int c = 0; c < _items.Count; c++)
+            {
+                if (_items[c].Key == Key)
+                {
+                    _items[c].UpdateValueTextColor(Col);
+                    break;
+                }
+            }
+        }
+
         public void UpdateMuteButtonColor(string Key, Color Col)
         {
             // this can probably be done more efficient, but will do for now

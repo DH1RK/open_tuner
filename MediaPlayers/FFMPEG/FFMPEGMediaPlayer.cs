@@ -34,9 +34,13 @@ namespace opentuner.MediaPlayers.FFMPEG
 
         int _id = 0;
 
+        // AV1 in a transport stream is converted to Matroska for FFmpeg (#306), other streams are not touched
+        private readonly bool _av1_convert;
+
         // latency: 0 = Normal (as before), 1 = Low, 2 = Custom (like Low, with the buffer min_buffer_s), see #128
-        public FFMPEGMediaPlayer( FlyleafHost MediaPlayer, int latency = 0, double min_buffer_s = 0.3 )
+        public FFMPEGMediaPlayer( FlyleafHost MediaPlayer, int latency = 0, double min_buffer_s = 0.3, bool av1_convert = false )
         {
+            _av1_convert = av1_convert;
             media_player = MediaPlayer;
 
             config = new Config();
@@ -118,7 +122,7 @@ namespace opentuner.MediaPlayers.FFMPEG
                 ApplyBalance(true);
 
             MediaStatus media_status = ReadMediaStatus();
-            Log.Information("FFMPEG : size at Open Completed " + media_status.VideoWidth + " x " + media_status.VideoHeight);
+            Log.Information("FFMPEG : size at Open Completed " + media_status.VideoWidth + " x " + media_status.VideoHeight + ", video decoder \"" + media_status.VideoCodec + "\"");
 
             if (onVideoOut != null)
             {
@@ -162,7 +166,7 @@ namespace opentuner.MediaPlayers.FFMPEG
                         MediaStatus media_status = ReadMediaStatus();
                         if (media_status.VideoWidth > 0 && media_status.VideoHeight > 0)
                         {
-                            Log.Information("FFMPEG : size known after " + watch.ElapsedMilliseconds + " ms: " + media_status.VideoWidth + " x " + media_status.VideoHeight);
+                            Log.Information("FFMPEG : size known after " + watch.ElapsedMilliseconds + " ms: " + media_status.VideoWidth + " x " + media_status.VideoHeight + ", video decoder \"" + media_status.VideoCodec + "\"");
                             onVideoOut?.Invoke(this, media_status);
                             return;
                         }
@@ -182,7 +186,7 @@ namespace opentuner.MediaPlayers.FFMPEG
             Log.Information("FFMPEG: " + TSDataQueue.ToString());
            
             ts_data_queue = TSDataQueue;
-            media_stream = new MediaStream(TSDataQueue);
+            media_stream = new MediaStream(TSDataQueue, _av1_convert);
             Log.Information("MediaStream: Open");
         }
 
@@ -226,7 +230,7 @@ namespace opentuner.MediaPlayers.FFMPEG
 
                 ts_data_queue.Clear();
 
-                media_stream = new MediaStream(ts_data_queue);
+                media_stream = new MediaStream(ts_data_queue, _av1_convert);
                 Log.Information("FFMPEG Play");
                 _stopped = false;
                 player.OpenAsync(media_stream);
@@ -374,9 +378,14 @@ namespace opentuner.MediaPlayers.FFMPEG
         public bool ts_sync = false;
         public bool end = false;
 
-        public MediaStream(CircularBuffer TSDataQueue)
+        // AV1 in a transport stream is converted to Matroska for FFmpeg (#306), other streams are passed on unchanged
+        private readonly opentuner.Transport.Av1StreamAdapter _av1;
+
+        public MediaStream(CircularBuffer TSDataQueue, bool convert_av1 = false)
         {
             ts_data_queue = TSDataQueue;
+            if (convert_av1)
+                _av1 = new opentuner.Transport.Av1StreamAdapter(TSDataQueue);
         }
 
         public override bool CanRead => throw new NotImplementedException();
@@ -395,6 +404,20 @@ namespace opentuner.MediaPlayers.FFMPEG
         }
 
         public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_av1 != null)
+            {
+                int n = _av1.Read(buffer, offset, count, () => end);
+                if (n >= 0)
+                    return n;
+                if (_av1.PassThroughStarted)
+                    ts_sync = true;
+            }
+
+            return ReadTransportStream(buffer, offset, count);
+        }
+
+        private int ReadTransportStream(byte[] buffer, int offset, int count)
         {
             //Log.Information("Buffer: Len: " + buffer.Length.ToString() + "," + offset.ToString() + "," + count.ToString());
         

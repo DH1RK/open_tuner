@@ -142,6 +142,41 @@ namespace opentuner.Utilities
             _valueLabel.ForeColor = color;
         }
 
+        private Color _normal_text_color = Color.Empty;
+        private Color _last_text_color = Color.Empty;
+
+        // Changes the text colour of the value while running (any thread); Color.Empty = back to the colour it had before.
+        public override void UpdateValueTextColor(Color color)
+        {
+            Label label = _valueLabel;
+            if (label == null || color == _last_text_color)
+                return;
+            _last_text_color = color;
+
+            Action apply = () =>
+            {
+                if (_normal_text_color.IsEmpty)
+                    _normal_text_color = label.ForeColor;
+                label.ForeColor = color.IsEmpty ? _normal_text_color : color;
+            };
+
+            if (label.InvokeRequired)
+            {
+                try
+                {
+                    label.Invoke(apply);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is ObjectDisposedException || ex is System.ComponentModel.InvalidAsynchronousStateException)
+                {
+                    // the control is going away: nothing to colour
+                }
+            }
+            else
+            {
+                apply();
+            }
+        }
+
         public DynamicPropertyItem(GroupBox Group, string Key, string Title)
         {
             InitComponents(Group, Key, Title, Color.Transparent);

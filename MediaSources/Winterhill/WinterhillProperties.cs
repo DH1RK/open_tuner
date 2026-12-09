@@ -630,6 +630,7 @@ namespace opentuner.MediaSources.WinterHill
             string video_res = media_status.ResolutionText();
 
             _tuner_properties[player].UpdateValue("video_codec", MediaStatus.CodecDisplayName(media_status.VideoCodec));
+            _tuner_properties[player].UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(_ts_parsers[player] != null ? _ts_parsers[player].Analyzer.Av1Label : 0));
             _tuner_properties[player].UpdateValue("video_resolution", video_res);
             _tuner_properties[player].UpdateValue("audio_info", media_status.AudioInfoText());
 
@@ -747,6 +748,7 @@ namespace opentuner.MediaSources.WinterHill
                         if (ts_analysis.Av1Width > 0)
                         {
                             _tuner_properties[c].UpdateValue("video_codec", MediaStatus.VideoCodecText("", ts_analysis));
+                            _tuner_properties[c].UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(ts_analysis.Av1Label));
                             _tuner_properties[c].UpdateValue("video_resolution", MediaStatus.VideoResolutionText("", ts_analysis));
                         }
                     }
@@ -808,6 +810,7 @@ namespace opentuner.MediaSources.WinterHill
                     source_data.demode_state = scanstate_lookup[rx.scanstate];
                     source_data.modcode = rx.modcod.ToString();
                     source_data.video_codec = last_video_codec[c];
+                    source_data.video_codec_label = _ts_parsers[c] != null ? _ts_parsers[c].Analyzer.Av1Label : 0;
 
                     if (_media_player.Count() > c)
                     {

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -67,7 +68,8 @@ namespace opentuner
                 return "H.265";
             if (c.Contains("h.266") || c.Contains("h266") || c.Contains("vvc"))
                 return "H.266";
-            if (c.StartsWith("av1") || c.StartsWith("av01") || c.Contains("alliance for open media"))
+            // FFmpeg names the decoder that is used: "libdav1d", "libaom-av1", "av1_cuvid" (#306)
+            if (c.StartsWith("av1") || c.StartsWith("av01") || c.Contains("alliance for open media") || c.Contains("dav1d") || c.Contains("libaom"))
                 return "AV1";
 
             return c.ToUpperInvariant();
@@ -86,13 +88,36 @@ namespace opentuner
             bool private_data = false;
             foreach (TSPidInfo pid in analysis.Pids)
             {
-                if (pid.StreamType == TSAnalyzer.StreamTypeAv1)
+                if (TSAnalyzer.IsAv1Type(pid.StreamType))
                     return "AV1";
                 if (pid.StreamType == 0x06)
                     private_data = true;
             }
 
             return private_data ? "0x06 (private data)" : "";
+        }
+
+        // The colour of the video codec for AV1 (#306): green if the PMT labels it as it should (private data with the "AV01"
+        // registration descriptor), orange if the data is AV1 but the PMT has no such descriptor. Color.Empty = the normal colour
+        // (other codecs, no AV1). label = TSAnalysis.Av1Label.
+        public static Color VideoCodecColor(int av1_label)
+        {
+            switch (av1_label)
+            {
+                case 1: return Color.LimeGreen;
+                case 2: return Color.Orange;
+                default: return Color.Empty;
+            }
+        }
+
+        public static string VideoCodecToolTip(int av1_label)
+        {
+            switch (av1_label)
+            {
+                case 1: return "AV1, labelled correctly in the PMT (registration descriptor AV01).";
+                case 2: return "AV1, but the PMT has no AV01 registration descriptor: the stream is not labelled as AV1 by the encoder.";
+                default: return "";
+            }
         }
 
         // What the "Video Resolution" property shows: the size the media player reported; if it knows none, the size from the
@@ -104,7 +129,7 @@ namespace opentuner
 
             foreach (TSPidInfo pid in analysis.Pids)
             {
-                if (pid.StreamType == TSAnalyzer.StreamTypeAv1)
+                if (TSAnalyzer.IsAv1Type(pid.StreamType))
                     return analysis.Av1Width + " x " + analysis.Av1Height;
             }
 
