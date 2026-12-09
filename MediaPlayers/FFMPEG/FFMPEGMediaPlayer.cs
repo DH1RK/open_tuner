@@ -34,13 +34,9 @@ namespace opentuner.MediaPlayers.FFMPEG
 
         int _id = 0;
 
-        // AV1 in a transport stream is converted to Matroska for FFmpeg (#306), other streams are not touched
-        private readonly bool _av1_convert;
-
         // latency: 0 = Normal (as before), 1 = Low, 2 = Custom (like Low, with the buffer min_buffer_s), see #128
-        public FFMPEGMediaPlayer( FlyleafHost MediaPlayer, int latency = 0, double min_buffer_s = 0.3, bool av1_convert = false )
+        public FFMPEGMediaPlayer( FlyleafHost MediaPlayer, int latency = 0, double min_buffer_s = 0.3 )
         {
-            _av1_convert = av1_convert;
             media_player = MediaPlayer;
 
             config = new Config();
@@ -186,7 +182,7 @@ namespace opentuner.MediaPlayers.FFMPEG
             Log.Information("FFMPEG: " + TSDataQueue.ToString());
            
             ts_data_queue = TSDataQueue;
-            media_stream = new MediaStream(TSDataQueue, _av1_convert);
+            media_stream = new MediaStream(TSDataQueue);
             Log.Information("MediaStream: Open");
         }
 
@@ -230,7 +226,7 @@ namespace opentuner.MediaPlayers.FFMPEG
 
                 ts_data_queue.Clear();
 
-                media_stream = new MediaStream(ts_data_queue, _av1_convert);
+                media_stream = new MediaStream(ts_data_queue);
                 Log.Information("FFMPEG Play");
                 _stopped = false;
                 player.OpenAsync(media_stream);
@@ -381,11 +377,10 @@ namespace opentuner.MediaPlayers.FFMPEG
         // AV1 in a transport stream is converted to Matroska for FFmpeg (#306), other streams are passed on unchanged
         private readonly opentuner.Transport.Av1StreamAdapter _av1;
 
-        public MediaStream(CircularBuffer TSDataQueue, bool convert_av1 = false)
+        public MediaStream(CircularBuffer TSDataQueue)
         {
             ts_data_queue = TSDataQueue;
-            if (convert_av1)
-                _av1 = new opentuner.Transport.Av1StreamAdapter(TSDataQueue);
+            _av1 = new opentuner.Transport.Av1StreamAdapter(TSDataQueue);
         }
 
         public override bool CanRead => throw new NotImplementedException();

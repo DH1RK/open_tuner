@@ -52,7 +52,6 @@
             this.labelFfmpegMinBuffer = new System.Windows.Forms.Label();
             this.sliderFfmpegMinBuffer = new opentuner.MediaSources.Minitiouner.SpectrumSlider();
             this.labelFfmpegMinBufferValue = new System.Windows.Forms.Label();
-            this.checkFfmpegAv1 = new System.Windows.Forms.CheckBox();
             this.btnSave = new opentuner.FlexButton();
             this.btnCancel = new opentuner.FlexButton();
             this.groupBox5 = new opentuner.Utilities.CustomGroupBox();
@@ -98,7 +97,6 @@
             // 
             // groupBox3
             // 
-            this.groupBox3.Controls.Add(this.checkFfmpegAv1);
             this.groupBox3.Controls.Add(this.labelFfmpegMinBufferValue);
             this.groupBox3.Controls.Add(this.sliderFfmpegMinBuffer);
             this.groupBox3.Controls.Add(this.labelFfmpegMinBuffer);
@@ -126,7 +124,7 @@
             this.groupBox3.Margin = new System.Windows.Forms.Padding(4);
             this.groupBox3.Name = "groupBox3";
             this.groupBox3.Padding = new System.Windows.Forms.Padding(4);
-            this.groupBox3.Size = new System.Drawing.Size(467, 424);
+            this.groupBox3.Size = new System.Drawing.Size(467, 394);
             this.groupBox3.TabIndex = 2;
             this.groupBox3.TabStop = false;
             this.groupBox3.Text = "Media Player Settings (takes effect after restart)";
@@ -183,17 +181,6 @@
             this.labelFfmpegMinBufferValue.Size = new System.Drawing.Size(40, 16);
             this.labelFfmpegMinBufferValue.TabIndex = 22;
             this.labelFfmpegMinBufferValue.Text = "0.3 s";
-            //
-            // checkFfmpegAv1
-            //
-            this.checkFfmpegAv1.AutoSize = true;
-            this.checkFfmpegAv1.Location = new System.Drawing.Point(16, 394);
-            this.checkFfmpegAv1.Margin = new System.Windows.Forms.Padding(4);
-            this.checkFfmpegAv1.Name = "checkFfmpegAv1";
-            this.checkFfmpegAv1.Size = new System.Drawing.Size(420, 20);
-            this.checkFfmpegAv1.TabIndex = 23;
-            this.checkFfmpegAv1.Text = "Show AV1 in a transport stream (converter for FFMPEG, MPV, VLC)";
-            this.checkFfmpegAv1.UseVisualStyleBackColor = true;
             //
             // btnBrowseFolder1
             //
@@ -402,7 +389,7 @@
             // 
             // btnSave
             // 
-            this.btnSave.Location = new System.Drawing.Point(808, 645);
+            this.btnSave.Location = new System.Drawing.Point(808, 615);
             this.btnSave.Margin = new System.Windows.Forms.Padding(4);
             this.btnSave.Name = "btnSave";
             this.btnSave.Size = new System.Drawing.Size(100, 28);
@@ -414,7 +401,7 @@
             // btnCancel
             // 
             this.btnCancel.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-            this.btnCancel.Location = new System.Drawing.Point(700, 645);
+            this.btnCancel.Location = new System.Drawing.Point(700, 615);
             this.btnCancel.Margin = new System.Windows.Forms.Padding(4);
             this.btnCancel.Name = "btnCancel";
             this.btnCancel.Size = new System.Drawing.Size(100, 28);
@@ -725,7 +712,7 @@
             this.groupBox4.Controls.Add(this.btnBrowseLibmpvPath);
             this.groupBox4.Controls.Add(this.txtLibmpvPath);
             this.groupBox4.Controls.Add(this.labelLibmpvPath);
-            this.groupBox4.Location = new System.Drawing.Point(16, 525);
+            this.groupBox4.Location = new System.Drawing.Point(16, 495);
             this.groupBox4.Margin = new System.Windows.Forms.Padding(4);
             this.groupBox4.Name = "groupBox4";
             this.groupBox4.Padding = new System.Windows.Forms.Padding(4);
@@ -800,7 +787,7 @@
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.AutoSize = true;
             this.CancelButton = this.btnCancel;
-            this.ClientSize = new System.Drawing.Size(937, 694);
+            this.ClientSize = new System.Drawing.Size(937, 664);
             this.ControlBox = false;
             this.Controls.Add(this.groupBox4);
             this.Controls.Add(this.groupBox2);
@@ -892,6 +879,5 @@
         private System.Windows.Forms.Label labelFfmpegMinBuffer;
         public opentuner.MediaSources.Minitiouner.SpectrumSlider sliderFfmpegMinBuffer;
         private System.Windows.Forms.Label labelFfmpegMinBufferValue;
-        private System.Windows.Forms.CheckBox checkFfmpegAv1;
     }
 }

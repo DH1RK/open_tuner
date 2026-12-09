@@ -19,13 +19,12 @@ namespace opentuner
 
         private readonly opentuner.Transport.Av1StreamAdapter _av1;
 
-        public TSStreamMediaInput(CircularBuffer _ts_data_queue, bool convert_av1 = false )
+        public TSStreamMediaInput(CircularBuffer _ts_data_queue )
         {
             // we can't seek live data
             CanSeek = false;
             ts_data_queue = _ts_data_queue;
-            if (convert_av1)
-                _av1 = new opentuner.Transport.Av1StreamAdapter(_ts_data_queue);   // AV1 in a transport stream goes to VLC as Matroska (#306)
+            _av1 = new opentuner.Transport.Av1StreamAdapter(_ts_data_queue);   // AV1 in a transport stream goes to VLC as Matroska (#306)
         }
 
         public override bool Open(out ulong size)

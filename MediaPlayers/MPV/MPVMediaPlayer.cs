@@ -228,12 +228,10 @@ namespace opentuner.MediaPlayers.MPV
         }
 
         // AV1 in a transport stream is converted to Matroska for mpv (#306), other streams are passed on unchanged
-        private readonly bool _av1_convert;
         private opentuner.Transport.Av1StreamAdapter _av1;
 
-        public MPVMediaPlayer(Int64 VideoViewHandle, bool av1_convert = false)
+        public MPVMediaPlayer(Int64 VideoViewHandle)
         {
-            _av1_convert = av1_convert;
             handler = StreamCBOpenFN;
             handler_ptr = Marshal.GetFunctionPointerForDelegate(handler);
             _videoViewHandle = VideoViewHandle;
@@ -507,7 +505,7 @@ namespace opentuner.MediaPlayers.MPV
             _stream_shifts = 0;
             _stream_end_logged = false;
             _stream_first_read_logged = false;
-            _av1 = _av1_convert ? new opentuner.Transport.Av1StreamAdapter(_videoBuffer) : null;
+            _av1 = new opentuner.Transport.Av1StreamAdapter(_videoBuffer);
             _stream_dropped_at_start = _videoBuffer?.DroppedBytes ?? 0;
             Log.Information(LogTag(Interlocked.Read(ref _generation)) + ": play");
 
