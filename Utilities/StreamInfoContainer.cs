@@ -246,16 +246,22 @@ namespace opentuner.Utilities
                 info = info + " - " + channel;
             }
             info = info + " - " + last_info_data.frequency.ToString("N0", CultureInfo.CurrentCulture);
+            // the codec has its own colour for AV1: green = the PMT labels it correctly, orange = no AV01 descriptor (#306)
             string codec = MediaStatus.CodecDisplayName(last_info_data.video_codec);
+            string info_after_codec = "";
+            Color codec_color = codec == "AV1" ? MediaStatus.VideoCodecColor(last_info_data.video_codec_label) : Color.Empty;
+            string info_before_codec = info;
             if (codec.Length > 0)
             {
+                info_before_codec = info + " - ";
                 info = info + " - " + codec;
             }
-            info = info + " - " + last_info_data.symbol_rate.ToString();
+            info_after_codec = " - " + last_info_data.symbol_rate.ToString();
             if (last_info_data.demod_locked && !string.IsNullOrEmpty(last_info_data.modcode))
             {
-                info = info + " - " + last_info_data.modcode;
+                info_after_codec = info_after_codec + " - " + last_info_data.modcode;
             }
+            info = info + info_after_codec;
 
             float x_pos = 2;
             int y_pos = 5;
@@ -271,8 +277,29 @@ namespace opentuner.Utilities
                 x_pos += g.MeasureString("No Lock", font).Width;
             }
 
-            if (draw) g.DrawString(info, font, Brushes.AntiqueWhite, new PointF(x_pos, y_pos));
-            x_pos += g.MeasureString(info, font).Width;
+            if (codec_color.IsEmpty || codec.Length == 0)
+            {
+                if (draw) g.DrawString(info, font, Brushes.AntiqueWhite, new PointF(x_pos, y_pos));
+                x_pos += g.MeasureString(info, font).Width;
+            }
+            else
+            {
+                // three pieces, so that only the codec has the colour (spaces at the ends count, they are part of the line)
+                using (StringFormat format = (StringFormat)StringFormat.GenericDefault.Clone())
+                {
+                    format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoWrap;
+                    using (Brush codec_brush = new SolidBrush(codec_color))
+                    {
+                        string[] pieces = { info_before_codec, codec, info_after_codec };
+                        Brush[] brushes = { Brushes.AntiqueWhite, codec_brush, Brushes.AntiqueWhite };
+                        for (int i = 0; i < pieces.Length; i++)
+                        {
+                            if (draw) g.DrawString(pieces[i], font, brushes[i], new PointF(x_pos, y_pos), format);
+                            x_pos += g.MeasureString(pieces[i], font, int.MaxValue, format).Width;
+                        }
+                    }
+                }
+            }
 
             using (Font emojiFont = new Font("Segoe UI Emoji", 12, FontStyle.Bold))
             {

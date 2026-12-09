@@ -314,6 +314,7 @@ namespace opentuner.MediaSources.Longmynd
                 if (ts_analysis.Av1Width > 0)
                 {
                     _tuner1_properties.UpdateValue("video_codec", MediaStatus.VideoCodecText("", ts_analysis));
+                    _tuner1_properties.UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(ts_analysis.Av1Label));
                     _tuner1_properties.UpdateValue("video_resolution", MediaStatus.VideoResolutionText("", ts_analysis));
                 }
             }
@@ -537,6 +538,7 @@ namespace opentuner.MediaSources.Longmynd
                 _tuner1_properties.UpdateValue("stream_format", "");
 
                 _tuner1_properties.UpdateValue("video_codec", "");
+                _tuner1_properties.UpdateValueTextColor("video_codec", Color.Empty);
                 _tuner1_properties.UpdateValue("video_resolution", "");
                 _tuner1_properties.UpdateValue("audio_codec", "");
                 _tuner1_properties.UpdateValue("audio_rate", "");

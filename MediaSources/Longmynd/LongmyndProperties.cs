@@ -328,6 +328,7 @@ namespace opentuner.MediaSources.Longmynd
             TSParserThread parser = _testModeParser ?? _tsParser;
             TSAnalysis analysis = parser != null ? parser.Analyzer.Get() : default(TSAnalysis);
             _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, analysis));
+            _tuner.UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(analysis.Av1Label));
             _tuner.UpdateValue("video_resolution", MediaStatus.VideoResolutionText(video_res, analysis));
             _tuner.UpdateValue("audio_info", media_status.AudioInfoText());
 

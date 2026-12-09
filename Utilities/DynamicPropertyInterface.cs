@@ -23,5 +23,8 @@ namespace opentuner.Utilities
 
         // The Stop TS button lights up for a moment (only the media controls have one).
         public virtual void FlashStopButton() { }
+
+        // Text colour of the value (not the background), Color.Empty = the normal colour. Safe from any thread.
+        public virtual void UpdateValueTextColor(Color Col) { }
     }
 }

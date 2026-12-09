@@ -24,6 +24,10 @@ namespace opentuner
 
         // picture size from the AV1 sequence header (issue #305), 0 = no AV1 or none seen yet
         public int Av1Width, Av1Height;
+
+        // how the PMT labels an AV1 video (issue #306): 0 = no AV1, 1 = private data with the "AV01" registration descriptor
+        // (as it should be), 2 = AV1 without that descriptor (private data without any descriptor, the picture data is AV1)
+        public int Av1Label;
     }
 
     // One PID of the TS Info table: packets in the window and what the PAT / PMT say about it.
@@ -81,6 +85,9 @@ namespace opentuner
         private readonly string[] _pub_info = new string[TSParserThread.MAX_PID];
         private string _eit_now = "", _eit_next = "";   // parser thread only
         private int _av1_width, _av1_height;            // published under the lock
+        private int _pub_av1_label;                     // TSAnalysis.Av1Label, published under the lock
+        private readonly bool[] _av1_candidate = new bool[TSParserThread.MAX_PID];   // private data without a descriptor, may be AV1 (parser thread only)
+        private readonly bool[] _av1_unlabeled = new bool[TSParserThread.MAX_PID];   // ... and the first PES proved it (parser thread only)
         private long _av1_seen_ms;
 
         private static uint[][] CreatePidHistory()
@@ -196,6 +203,7 @@ namespace opentuner
                 result.Pids = pids.ToArray();
                 result.Av1Width = _av1_width;
                 result.Av1Height = _av1_height;
+                result.Av1Label = _pub_av1_label;
             }
 
             return result;
@@ -215,6 +223,8 @@ namespace opentuner
                     _forget_requested = false;
                     Array.Clear(_pid_class, 0, _pid_class.Length);
                     Array.Clear(_pmt_pid, 0, _pmt_pid.Length);
+                    Array.Clear(_av1_candidate, 0, _av1_candidate.Length);
+                    Array.Clear(_av1_unlabeled, 0, _av1_unlabeled.Length);
 
                     lock (_lock)
                     {
@@ -224,6 +234,7 @@ namespace opentuner
                         Array.Clear(_pub_info, 0, _pub_info.Length);
                         Array.Fill(_pub_stream_type, (short)-1);
                         _av1_width = _av1_height = 0;
+                        _pub_av1_label = 0;
                     }
                     _eit_now = _eit_next = "";
                     _last_pmt_signature = "";
@@ -257,8 +268,14 @@ namespace opentuner
             }
 
             // the start of an AV1 PES (_pub_stream_type is written by this thread only, so reading needs no lock)
-            if (has_payload && payload_start && _pub_stream_type[pid] == StreamTypeAv1)
-                ReadAv1Size(packet);
+            if (has_payload && payload_start)
+            {
+                short stream_type_of_pid = _pub_stream_type[pid];
+                if (stream_type_of_pid == StreamTypeAv1 || stream_type_of_pid == StreamTypeAv1NoDescriptor)
+                    ReadAv1Size(packet);
+                else if (_av1_candidate[pid])
+                    CheckAv1WithoutDescriptor(packet, (int)pid);
+            }
 
             switch (_pid_class[pid])
             {
@@ -351,6 +368,7 @@ namespace opentuner
             int program_info_length = ((packet[start + 10] & 0x0F) << 8) | packet[start + 11];
             int p = start + 12 + program_info_length;
             bool pcr_in_stream = false;
+            int av1_label = 0;
             var signature = new System.Text.StringBuilder("program " + program + ", PCR 0x" + pcr_pid.ToString("X4") + ":");
 
             while (p + 5 <= end)
@@ -361,6 +379,16 @@ namespace opentuner
                 int descriptors_end = Math.Min(p + 5 + es_info_length, end);
 
                 byte stream_class = ClassOf(stream_type, packet, p + 5, descriptors_end);
+
+                // private data without any descriptor may be AV1 that the encoder did not label (#306): the first PES decides
+                bool av1_candidate = stream_type == 0x06 && es_info_length == 0;
+                _av1_candidate[pid] = av1_candidate;
+                if (!av1_candidate)
+                    _av1_unlabeled[pid] = false;
+                bool av1_unlabeled = av1_candidate && _av1_unlabeled[pid];
+                if (av1_unlabeled)
+                    stream_class = Video;
+
                 _pid_class[pid] = stream_class;
 
                 string language = TSTableDecoder.EsLanguage(packet, p + 5, descriptors_end);
@@ -368,13 +396,21 @@ namespace opentuner
                 signature.Append(" 0x").Append(pid.ToString("X4")).Append('=').Append(stream_type.ToString("X2"));
                 lock (_lock)
                 {
-                    _pub_stream_type[pid] = stream_type == 0x06 && IsAv1(packet, p + 5, descriptors_end) ? StreamTypeAv1 : stream_type;
+                    short published_type = stream_type == 0x06 && IsAv1(packet, p + 5, descriptors_end) ? StreamTypeAv1 : (av1_unlabeled ? StreamTypeAv1NoDescriptor : stream_type);
+                    _pub_stream_type[pid] = published_type;
+                    if (published_type == StreamTypeAv1)
+                        av1_label = 1;
+                    else if (published_type == StreamTypeAv1NoDescriptor && av1_label == 0)
+                        av1_label = 2;
                     _pub_class[pid] = stream_class;
                     _pub_info[pid] = "program " + program + (language == "" ? "" : ", " + language) + (pid == pcr_pid ? ", carries the PCR" : "");
                 }
 
                 p += 5 + es_info_length;
             }
+
+            lock (_lock)
+                _pub_av1_label = av1_label;
 
             // what the stream is made of, and every change of it while it runs (a wrong stream is a suspect of #284); Information level
             string pmt_text = signature.ToString();
@@ -488,6 +524,49 @@ namespace opentuner
 
         // AV1 has no stream_type of its own in MPEG-TS: private data (0x06) with a registration descriptor (tag 0x05) "AV01"
         public const short StreamTypeAv1 = 0x106;   // not a PMT value, only to tell AV1 from other private data
+        public const short StreamTypeAv1NoDescriptor = 0x107;   // private data without a descriptor whose pictures are AV1 (#306)
+
+        public static bool IsAv1Type(int stream_type)
+        {
+            return stream_type == StreamTypeAv1 || stream_type == StreamTypeAv1NoDescriptor;
+        }
+
+        // How the PMT labels an AV1 video, see TSAnalysis.Av1Label (cheap, for the periodic status updates)
+        public int Av1Label
+        {
+            get { lock (_lock) return _pub_av1_label; }
+        }
+
+        // Start of a PES of a private data PID without a descriptor: AV1 if the data starts with a temporal delimiter ("12 00")
+        // and the OBU header of a sequence header, frame header or frame. The same test as in Av1TsToMatroska.
+        private void CheckAv1WithoutDescriptor(byte[] packet, int pid)
+        {
+            int pes = 4;
+            if ((packet[3] & 0x20) != 0)
+                pes += 1 + packet[4];
+            if (pes + 9 > TSParserThread.TS_PACKET_SIZE || packet[pes] != 0 || packet[pes + 1] != 0 || packet[pes + 2] != 1)
+                return;
+
+            int start = pes + 9 + packet[pes + 8];
+            if (start + 3 > TSParserThread.TS_PACKET_SIZE || packet[start] != 0x12 || packet[start + 1] != 0x00)
+                return;
+
+            int header = packet[start + 2];
+            int type = (header >> 3) & 0x0F;
+            if ((header & 0x80) != 0 || (header & 0x02) == 0 || !(type == 1 || type == 3 || type == 6 || type == 7))
+                return;
+
+            _av1_unlabeled[pid] = true;
+            _pid_class[pid] = Video;
+            lock (_lock)
+            {
+                _pub_stream_type[pid] = StreamTypeAv1NoDescriptor;
+                _pub_class[pid] = Video;
+                if (_pub_av1_label == 0)
+                    _pub_av1_label = 2;
+            }
+            Log.Information(LogName + ": AV1 on PID 0x" + pid.ToString("X4") + " without the AV01 descriptor in the PMT (private data, OBUs after a temporal delimiter)");
+        }
 
         private static bool IsAv1(byte[] packet, int descriptors, int descriptors_end)
         {
