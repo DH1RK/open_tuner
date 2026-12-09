@@ -1441,6 +1441,12 @@ namespace opentuner.MediaSources.Minitiouner
             }
         }
 
+        // Codec for the signal report: with AV1 in the stream the player reports none (or still the one of the station before).
+        private static string ReportVideoCodec(string player_codec, TSParserThread parser)
+        {
+            return parser != null && parser.Analyzer.TryGetAv1Size(out _, out _) ? "AV1" : player_codec;
+        }
+
         public override Dictionary<string, string> GetSignalData(int device)
         {
             Dictionary<string, string> data = new Dictionary<string, string>();
@@ -1455,7 +1461,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.Add("dbMargin", last_dbm_0);
                 data.Add("Mer", last_mer_0);
                 data.Add("SR", current_sr_0.ToString());
-                data.Add("VideoCodec", last_video_codec_0);
+                data.Add("VideoCodec", ReportVideoCodec(last_video_codec_0, ts_parser_thread));
                 data.Add("Frequency", ((float)(current_frequency_0 + _settings.Offset1) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", TsErrorText(ts_parser_thread, ts_thread));
             }
@@ -1467,7 +1473,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.Add("dbMargin", last_dbm_1);
                 data.Add("Mer", last_mer_1);
                 data.Add("SR", current_sr_1.ToString());
-                data.Add("VideoCodec", last_video_codec_1);
+                data.Add("VideoCodec", ReportVideoCodec(last_video_codec_1, ts_parser_thread2));
                 data.Add("Frequency", ((float)(current_frequency_1 + _settings.Offset2) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", TsErrorText(ts_parser_thread2, ts_thread2));
             }

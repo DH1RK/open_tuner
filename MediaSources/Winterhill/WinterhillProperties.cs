@@ -739,6 +739,17 @@ namespace opentuner.MediaSources.WinterHill
                     }
 
                     _tuner_properties[c].UpdateValue("demodstate", scanstate_lookup[rx.scanstate]);
+
+                    // AV1 in the TS: codec and size come from the TS analysis, the media player may not have the stream (yet) (issue #305)
+                    if ((rx.scanstate == 2 || rx.scanstate == 3) && _ts_parsers[c] != null)
+                    {
+                        TSAnalysis ts_analysis = _ts_parsers[c].Analyzer.Get();
+                        if (ts_analysis.Av1Width > 0)
+                        {
+                            _tuner_properties[c].UpdateValue("video_codec", MediaStatus.VideoCodecText("", ts_analysis));
+                            _tuner_properties[c].UpdateValue("video_resolution", MediaStatus.VideoResolutionText("", ts_analysis));
+                        }
+                    }
                     _tuner_properties[c].UpdateValue("mer", rx.mer);
 
                     // C/N needed for the received MODCOD: the MER minus the margin WinterHill reports, the margin in brackets (like the MiniTiouner view)
