@@ -761,6 +761,17 @@ namespace opentuner.MediaSources.Minitiouner
             nim_thread?.UpdateServiceName(tuner - 1, ts_status.ServiceName);
         }
 
+        // AV1 in the transport stream (#305): codec and size from the TS analysis, without waiting for the media player.
+        // Called before the "not locked" branch of the status update, which clears the fields again.
+        private void ShowAv1Info(DynamicPropertyGroup properties, TSParserThread parser)
+        {
+            if (parser == null || !parser.Analyzer.TryGetAv1Size(out int width, out int height))
+                return;
+
+            properties.UpdateValue("video_codec", "AV1");
+            properties.UpdateValue("video_resolution", width + " x " + height);
+        }
+
         private void UpdateMediaProperties(int player, MediaStatus media_status)
         {
             int tuner = player + 1;
@@ -772,8 +783,9 @@ namespace opentuner.MediaSources.Minitiouner
             string video_res = media_status.ResolutionText();
 
             TSParserThread parser = player == 0 ? ts_parser_thread : ts_parser_thread2;
-            _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, parser != null ? parser.Analyzer.Get() : default(TSAnalysis)));
-            _tuner.UpdateValue("video_resolution", video_res);
+            TSAnalysis analysis = parser != null ? parser.Analyzer.Get() : default(TSAnalysis);
+            _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, analysis));
+            _tuner.UpdateValue("video_resolution", MediaStatus.VideoResolutionText(video_res, analysis));
             _tuner.UpdateValue("audio_info", media_status.AudioInfoText());
 
             if (player == 0) last_video_codec_0 = media_status.VideoCodec;
@@ -987,6 +999,7 @@ namespace opentuner.MediaSources.Minitiouner
             _tuner1_properties.UpdateValue("requested_freq_1", "(" + GetFrequency(0, true).ToString("N0") + ") (" + GetFrequency(0, false).ToString("N0") + ") kHz");
             _tuner1_properties.UpdateValue("rf_input", nim.InputName(new_status.T1P2_rf_input));
             _tuner1_properties.UpdateValue("stream_format", lookups.stream_format_lookups[Convert.ToInt32(new_status.T1P2_stream_format)].ToString());
+            ShowAv1Info(_tuner1_properties, ts_parser_thread);
             _tuner1_properties.UpdateValue("offset", current_offset_0.ToString() + " kHz");
 
             // clear ts data if not locked onto signal
@@ -1116,6 +1129,7 @@ namespace opentuner.MediaSources.Minitiouner
 
                 _tuner2_properties.UpdateValue("rf_input", nim.InputName(new_status.T2P1_rf_input));
                 _tuner2_properties.UpdateValue("stream_format", lookups.stream_format_lookups[Convert.ToInt32(new_status.T2P1_stream_format)].ToString());
+                ShowAv1Info(_tuner2_properties, ts_parser_thread2);
                 _tuner2_properties.UpdateValue("offset", current_offset_1.ToString() + " kHz");
 
 
@@ -1427,6 +1441,12 @@ namespace opentuner.MediaSources.Minitiouner
             }
         }
 
+        // Codec for the signal report: with AV1 in the stream the player reports none (or still the one of the station before).
+        private static string ReportVideoCodec(string player_codec, TSParserThread parser)
+        {
+            return parser != null && parser.Analyzer.TryGetAv1Size(out _, out _) ? "AV1" : player_codec;
+        }
+
         public override Dictionary<string, string> GetSignalData(int device)
         {
             Dictionary<string, string> data = new Dictionary<string, string>();
@@ -1441,7 +1461,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.Add("dbMargin", last_dbm_0);
                 data.Add("Mer", last_mer_0);
                 data.Add("SR", current_sr_0.ToString());
-                data.Add("VideoCodec", last_video_codec_0);
+                data.Add("VideoCodec", ReportVideoCodec(last_video_codec_0, ts_parser_thread));
                 data.Add("Frequency", ((float)(current_frequency_0 + _settings.Offset1) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", TsErrorText(ts_parser_thread, ts_thread));
             }
@@ -1453,7 +1473,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.Add("dbMargin", last_dbm_1);
                 data.Add("Mer", last_mer_1);
                 data.Add("SR", current_sr_1.ToString());
-                data.Add("VideoCodec", last_video_codec_1);
+                data.Add("VideoCodec", ReportVideoCodec(last_video_codec_1, ts_parser_thread2));
                 data.Add("Frequency", ((float)(current_frequency_1 + _settings.Offset2) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", TsErrorText(ts_parser_thread2, ts_thread2));
             }

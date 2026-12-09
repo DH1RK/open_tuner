@@ -307,6 +307,17 @@ namespace opentuner.MediaSources.Longmynd
             _tuner1_properties.UpdateValue("ts_status", ts_status_now);
             _tuner1_properties.UpdateColor("ts_status", ts_status_color);
 
+            // AV1 in the TS: codec and size come from the TS analysis, the media player may not have the stream (yet) (issue #305)
+            if (locked && ts_parser != null)
+            {
+                TSAnalysis ts_analysis = ts_parser.Analyzer.Get();
+                if (ts_analysis.Av1Width > 0)
+                {
+                    _tuner1_properties.UpdateValue("video_codec", MediaStatus.VideoCodecText("", ts_analysis));
+                    _tuner1_properties.UpdateValue("video_resolution", MediaStatus.VideoResolutionText("", ts_analysis));
+                }
+            }
+
             // a change of the TS status goes to the log with the values it was derived from (to check the rule against real signals)
             if (ts_status_now != _last_ts_status_text)
             {

@@ -21,6 +21,9 @@ namespace opentuner
 
         // the PIDs seen in the window, most packets first (issue #63)
         public TSPidInfo[] Pids;
+
+        // picture size from the AV1 sequence header (issue #305), 0 = no AV1 or none seen yet
+        public int Av1Width, Av1Height;
     }
 
     // One PID of the TS Info table: packets in the window and what the PAT / PMT say about it.
@@ -77,6 +80,8 @@ namespace opentuner
         private readonly byte[] _pub_class = new byte[TSParserThread.MAX_PID];
         private readonly string[] _pub_info = new string[TSParserThread.MAX_PID];
         private string _eit_now = "", _eit_next = "";   // parser thread only
+        private int _av1_width, _av1_height;            // published under the lock
+        private long _av1_seen_ms;
 
         private static uint[][] CreatePidHistory()
         {
@@ -189,6 +194,8 @@ namespace opentuner
 
                 pids.Sort((a, b) => b.Packets.CompareTo(a.Packets));
                 result.Pids = pids.ToArray();
+                result.Av1Width = _av1_width;
+                result.Av1Height = _av1_height;
             }
 
             return result;
@@ -216,6 +223,7 @@ namespace opentuner
                         Array.Clear(_pub_class, 0, _pub_class.Length);
                         Array.Clear(_pub_info, 0, _pub_info.Length);
                         Array.Fill(_pub_stream_type, (short)-1);
+                        _av1_width = _av1_height = 0;
                     }
                     _eit_now = _eit_next = "";
                     _last_pmt_signature = "";
@@ -247,6 +255,10 @@ namespace opentuner
                 else
                     ParseSi(packet, offset, (int)pid);
             }
+
+            // the start of an AV1 PES (_pub_stream_type is written by this thread only, so reading needs no lock)
+            if (has_payload && payload_start && _pub_stream_type[pid] == StreamTypeAv1)
+                ReadAv1Size(packet);
 
             switch (_pid_class[pid])
             {
@@ -384,6 +396,40 @@ namespace opentuner
                     if (!pcr_in_stream)
                         _pub_info[pcr_pid] = "PCR of program " + program;
                 }
+            }
+        }
+
+        // AV1 picture size, if a sequence header came within the last 10 s. Cheap, for the periodic status update: with AV1
+        // the media player may never report anything, so the properties must not depend on it.
+        public bool TryGetAv1Size(out int width, out int height)
+        {
+            lock (_lock)
+            {
+                width = _av1_width;
+                height = _av1_height;
+                return width > 0 && Environment.TickCount64 - _av1_seen_ms < 10000;
+            }
+        }
+
+        // PES header, then the elementary stream: a key frame starts with the sequence header that has the picture size.
+        private void ReadAv1Size(byte[] packet)
+        {
+            int pes = 4;
+            if ((packet[3] & 0x20) != 0)
+                pes += 1 + packet[4];
+
+            if (pes + 9 > TSParserThread.TS_PACKET_SIZE || packet[pes] != 0 || packet[pes + 1] != 0 || packet[pes + 2] != 1)
+                return;
+
+            int payload = pes + 9 + packet[pes + 8];   // PES_header_data_length
+            if (!Av1SequenceHeader.TryReadSize(packet, payload, TSParserThread.TS_PACKET_SIZE, out int width, out int height))
+                return;
+
+            lock (_lock)
+            {
+                _av1_width = width;
+                _av1_height = height;
+                _av1_seen_ms = Environment.TickCount64;
             }
         }
 
