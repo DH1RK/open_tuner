@@ -34,9 +34,13 @@ namespace opentuner.MediaPlayers.FFMPEG
 
         int _id = 0;
 
+        // AV1 in a transport stream is converted to Matroska for FFmpeg (#306), other streams are not touched
+        private readonly bool _av1_convert;
+
         // latency: 0 = Normal (as before), 1 = Low, 2 = Custom (like Low, with the buffer min_buffer_s), see #128
-        public FFMPEGMediaPlayer( FlyleafHost MediaPlayer, int latency = 0, double min_buffer_s = 0.3 )
+        public FFMPEGMediaPlayer( FlyleafHost MediaPlayer, int latency = 0, double min_buffer_s = 0.3, bool av1_convert = false )
         {
+            _av1_convert = av1_convert;
             media_player = MediaPlayer;
 
             config = new Config();
@@ -118,7 +122,7 @@ namespace opentuner.MediaPlayers.FFMPEG
                 ApplyBalance(true);
 
             MediaStatus media_status = ReadMediaStatus();
-            Log.Information("FFMPEG : size at Open Completed " + media_status.VideoWidth + " x " + media_status.VideoHeight);
+            Log.Information("FFMPEG : size at Open Completed " + media_status.VideoWidth + " x " + media_status.VideoHeight + ", video decoder \"" + media_status.VideoCodec + "\"");
 
             if (onVideoOut != null)
             {
@@ -162,7 +166,7 @@ namespace opentuner.MediaPlayers.FFMPEG
                         MediaStatus media_status = ReadMediaStatus();
                         if (media_status.VideoWidth > 0 && media_status.VideoHeight > 0)
                         {
-                            Log.Information("FFMPEG : size known after " + watch.ElapsedMilliseconds + " ms: " + media_status.VideoWidth + " x " + media_status.VideoHeight);
+                            Log.Information("FFMPEG : size known after " + watch.ElapsedMilliseconds + " ms: " + media_status.VideoWidth + " x " + media_status.VideoHeight + ", video decoder \"" + media_status.VideoCodec + "\"");
                             onVideoOut?.Invoke(this, media_status);
                             return;
                         }
@@ -182,7 +186,7 @@ namespace opentuner.MediaPlayers.FFMPEG
             Log.Information("FFMPEG: " + TSDataQueue.ToString());
            
             ts_data_queue = TSDataQueue;
-            media_stream = new MediaStream(TSDataQueue);
+            media_stream = new MediaStream(TSDataQueue, _av1_convert);
             Log.Information("MediaStream: Open");
         }
 
@@ -226,7 +230,7 @@ namespace opentuner.MediaPlayers.FFMPEG
 
                 ts_data_queue.Clear();
 
-                media_stream = new MediaStream(ts_data_queue);
+                media_stream = new MediaStream(ts_data_queue, _av1_convert);
                 Log.Information("FFMPEG Play");
                 _stopped = false;
                 player.OpenAsync(media_stream);
@@ -374,9 +378,132 @@ namespace opentuner.MediaPlayers.FFMPEG
         public bool ts_sync = false;
         public bool end = false;
 
-        public MediaStream(CircularBuffer TSDataQueue)
+        // AV1 converter (#306): the first bytes are read and analysed until the PMT tells what the stream is. A stream with an AV1
+        // video is handed to FFmpeg as Matroska, everything else (also when no PMT comes) as the transport stream, unchanged.
+        private readonly bool _convert;
+        private opentuner.Transport.Av1TsToMatroska _converter;
+        private byte[] _prebuffer;                   // TS bytes read for the analysis, given to FFmpeg first when the stream is not AV1
+        private int _prebuffer_pos;
+        private byte[] _mkv_chunk;                   // Matroska chunk that did not fit into the last read
+        private int _mkv_pos;
+        private int _mode = 0;                       // 0 = not decided, 1 = transport stream as it is, 2 = Matroska
+        private const int DecisionTimeoutMs = 4000;
+
+        public MediaStream(CircularBuffer TSDataQueue, bool convert_av1 = false)
         {
             ts_data_queue = TSDataQueue;
+            _convert = convert_av1;
+            if (_convert)
+                _converter = new opentuner.Transport.Av1TsToMatroska();
+            else
+                _mode = 1;
+        }
+
+        // all bytes that are in the queue now (at most max), null when there are none
+        private byte[] TakeQueue(int max)
+        {
+            int n = Math.Min(ts_data_queue.Count, max);
+            if (n <= 0)
+                return null;
+            byte[] data = new byte[n];
+            int got = 0;
+            while (got < n && ts_data_queue.Count > 0)
+                data[got++] = ts_data_queue.Dequeue();
+            if (got < n)
+                Array.Resize(ref data, got);
+            return data;
+        }
+
+        private int ReadConverted(byte[] buffer, int offset, int count)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            if (_mode == 0)
+            {
+                var prebuffer = new System.IO.MemoryStream();
+                while (_mode == 0)
+                {
+                    if (end)
+                        return 0;
+
+                    byte[] data = TakeQueue(65536);
+                    if (data == null)
+                    {
+                        System.Threading.Thread.Sleep(1);
+                    }
+                    else
+                    {
+                        prebuffer.Write(data, 0, data.Length);
+                        _converter.Push(data, 0, data.Length);
+                    }
+
+                    if (_converter.Decision == opentuner.Transport.Av1TsToMatroska.DecisionKind.Av1)
+                        _mode = 2;
+                    else if (_converter.Decision == opentuner.Transport.Av1TsToMatroska.DecisionKind.Other)
+                        _mode = 1;
+                    else if (watch.ElapsedMilliseconds > DecisionTimeoutMs)
+                    {
+                        Log.Information("AV1 converter: no PMT within " + DecisionTimeoutMs + " ms, transport stream is passed on unchanged");
+                        _mode = 1;
+                    }
+                }
+
+                if (_mode == 1)
+                {
+                    _prebuffer = prebuffer.ToArray();
+                    _prebuffer_pos = 0;
+                    _converter = null;
+                }
+            }
+
+            if (_mode == 2)
+            {
+                while (true)
+                {
+                    if (_mkv_chunk == null && !_converter.Output.TryDequeue(out _mkv_chunk))
+                    {
+                        if (end)
+                            return 0;
+
+                        byte[] data = TakeQueue(65536);
+                        if (data == null)
+                            System.Threading.Thread.Sleep(1);
+                        else
+                            _converter.Push(data, 0, data.Length);
+                        continue;
+                    }
+
+                    int n = Math.Min(count, _mkv_chunk.Length - _mkv_pos);
+                    Buffer.BlockCopy(_mkv_chunk, _mkv_pos, buffer, offset, n);
+                    _mkv_pos += n;
+                    if (_mkv_pos >= _mkv_chunk.Length)
+                    {
+                        _mkv_chunk = null;
+                        _mkv_pos = 0;
+                    }
+                    return n;
+                }
+            }
+
+            // mode 1 after the analysis: first the bytes that were read for it, then the queue as before
+            if (_prebuffer != null)
+            {
+                int n = 0;
+                while (_prebuffer_pos < _prebuffer.Length && n < count)
+                {
+                    byte b = _prebuffer[_prebuffer_pos++];
+                    if (!ts_sync && b != 0x47)
+                        continue;
+                    ts_sync = true;
+                    buffer[offset + n++] = b;
+                }
+                if (_prebuffer_pos >= _prebuffer.Length)
+                    _prebuffer = null;
+                if (n > 0)
+                    return n;
+            }
+
+            return ReadTransportStream(buffer, offset, count);
         }
 
         public override bool CanRead => throw new NotImplementedException();
@@ -395,6 +522,14 @@ namespace opentuner.MediaPlayers.FFMPEG
         }
 
         public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_mode != 1 || _prebuffer != null)
+                return ReadConverted(buffer, offset, count);
+
+            return ReadTransportStream(buffer, offset, count);
+        }
+
+        private int ReadTransportStream(byte[] buffer, int offset, int count)
         {
             //Log.Information("Buffer: Len: " + buffer.Length.ToString() + "," + offset.ToString() + "," + count.ToString());
         

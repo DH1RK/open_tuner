@@ -67,7 +67,8 @@ namespace opentuner
                 return "H.265";
             if (c.Contains("h.266") || c.Contains("h266") || c.Contains("vvc"))
                 return "H.266";
-            if (c.StartsWith("av1") || c.StartsWith("av01") || c.Contains("alliance for open media"))
+            // FFmpeg names the decoder that is used: "libdav1d", "libaom-av1", "av1_cuvid" (#306)
+            if (c.StartsWith("av1") || c.StartsWith("av01") || c.Contains("alliance for open media") || c.Contains("dav1d") || c.Contains("libaom"))
                 return "AV1";
 
             return c.ToUpperInvariant();

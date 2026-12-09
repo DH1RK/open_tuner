@@ -36,6 +36,11 @@ namespace opentuner
             comboMediaPlayer4.SelectedIndex = _settings.mediaplayer_preferences[3];
 
             comboFfmpegLatency.SelectedIndex = Math.Max(0, Math.Min(2, _settings.ffmpeg_latency));
+            checkFfmpegAv1.Checked = _settings.ffmpeg_av1_convert;
+            new ToolTip { AutoPopDelay = 30000 }.SetToolTip(checkFfmpegAv1,
+                "FFmpeg does not know AV1 in a transport stream (sound but no picture).\n" +
+                "On: the built-in FFMPEG player gets an AV1 stream converted to Matroska. Other streams are not touched.\n" +
+                "Takes effect after restart. Off by default.");
             sliderFfmpegMinBuffer.Minimum = 1;      // in tenths of a second: 0.1 to 5 s
             sliderFfmpegMinBuffer.Maximum = 50;
             // one step (0.1 s) per notch of the mouse wheel, also without a click first (the wheel goes to the focused control)
@@ -236,6 +241,7 @@ namespace opentuner
             _settings.mediaplayer_windowed[3] = checkWindowed4.Checked;
 
             _settings.ffmpeg_latency = comboFfmpegLatency.SelectedIndex;
+            _settings.ffmpeg_av1_convert = checkFfmpegAv1.Checked;
             _settings.ffmpeg_min_buffer_s = _custom_buffer_tenths / 10.0;     // 0.1 to 5 s in steps of 0.1 s
 
             _settings.media_path = txtSnapshotPath.Text;

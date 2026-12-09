@@ -1214,7 +1214,7 @@ namespace opentuner
                         video_panels[nr].Controls.Add(ffmpeg_video_player);
                     }
 
-                    player = new FFMPEGMediaPlayer(ffmpeg_video_player, _settings.ffmpeg_latency, _settings.ffmpeg_min_buffer_s);
+                    player = new FFMPEGMediaPlayer(ffmpeg_video_player, _settings.ffmpeg_latency, _settings.ffmpeg_min_buffer_s, _settings.ffmpeg_av1_convert);
                     player.Initialize(videoSource.GetVideoDataQueue(nr), nr);
                     break;
 
