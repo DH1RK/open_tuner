@@ -190,9 +190,9 @@
             this.checkFfmpegAv1.Location = new System.Drawing.Point(16, 394);
             this.checkFfmpegAv1.Margin = new System.Windows.Forms.Padding(4);
             this.checkFfmpegAv1.Name = "checkFfmpegAv1";
-            this.checkFfmpegAv1.Size = new System.Drawing.Size(340, 20);
+            this.checkFfmpegAv1.Size = new System.Drawing.Size(420, 20);
             this.checkFfmpegAv1.TabIndex = 23;
-            this.checkFfmpegAv1.Text = "FFMPEG: show AV1 in a transport stream (converter)";
+            this.checkFfmpegAv1.Text = "Show AV1 in a transport stream (converter for FFMPEG, MPV, VLC)";
             this.checkFfmpegAv1.UseVisualStyleBackColor = true;
             //
             // btnBrowseFolder1

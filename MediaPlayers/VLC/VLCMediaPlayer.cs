@@ -28,8 +28,12 @@ namespace opentuner.MediaPlayers.VLC
         int _id = 0;
 
         CircularBuffer ts_data_queue;
-        public VLCMediaPlayer(LibVLCSharp.WinForms.VideoView VideoView)
+        // AV1 in a transport stream is converted to Matroska for VLC (#306), other streams are passed on unchanged
+        private readonly bool _av1_convert;
+
+        public VLCMediaPlayer(LibVLCSharp.WinForms.VideoView VideoView, bool av1_convert = false)
         {
+            _av1_convert = av1_convert;
             libVLC.Log += LibVLC_Log;
             videoView = VideoView;
         }
@@ -104,7 +108,7 @@ namespace opentuner.MediaPlayers.VLC
             _mediaplayer.SetMarqueeInt(VideoMarqueeOption.X, 10);
             _mediaplayer.SetMarqueeInt(VideoMarqueeOption.Y, 10);
 
-            media_input = new TSStreamMediaInput(ts_data_queue);
+            media_input = new TSStreamMediaInput(ts_data_queue, _av1_convert);
             media = new Media(libVLC, media_input);
 
             MediaConfiguration media_config = new MediaConfiguration();
@@ -269,7 +273,7 @@ namespace opentuner.MediaPlayers.VLC
             _mediaplayer.SetMarqueeInt(VideoMarqueeOption.X, 10);
             _mediaplayer.SetMarqueeInt(VideoMarqueeOption.Y, 10);
 
-            media_input = new TSStreamMediaInput(ts_data_queue);
+            media_input = new TSStreamMediaInput(ts_data_queue, _av1_convert);
             media = new Media(libVLC, media_input);
 
             MediaConfiguration mediaConfig1 = new MediaConfiguration();
