@@ -79,85 +79,77 @@ namespace opentuner
             BinaryWriter binWriter = null;
             byte data;
             bool ts_sync = true;
-            try
+            while (_running)
             {
-                while (_running)
+                if (recording == false && record == true)
                 {
-                    if (recording == false && record == true)
+                    // open a new file
+                    Log.Information("recording");
+
+                    string name_suffix = string.IsNullOrEmpty(StationInfo) ? _id.ToString() : StationInfo;
+                    string filename = opentuner.Utilities.CommonFunctions.GenerateTimestampFilename() + "_" + name_suffix + ".ts";
+
+                    // if path doesn't exist then save in same folder
+                    if (Directory.Exists(media_path))
                     {
-                        // open a new file
-                        Log.Information("recording");
-
-                        string name_suffix = string.IsNullOrEmpty(StationInfo) ? _id.ToString() : StationInfo;
-                        string filename = opentuner.Utilities.CommonFunctions.GenerateTimestampFilename() + "_" + name_suffix + ".ts";
-
-                        // if path doesn't exist then save in same folder
-                        if (Directory.Exists(media_path))
-                        {
-                            filename = this.media_path + filename;
-                        }
-                        
-                        binWriter = new BinaryWriter(File.Open(filename, FileMode.Create));
-                        recording = true;
-                        ts_sync = true;
-
-                        ts_data_queue.Clear();
-
-                        onRecordStatusChange?.Invoke(this, true);
+                        filename = this.media_path + filename;
                     }
-                    else
+                    
+                    binWriter = new BinaryWriter(File.Open(filename, FileMode.Create));
+                    recording = true;
+                    ts_sync = true;
+
+                    ts_data_queue.Clear();
+
+                    onRecordStatusChange?.Invoke(this, true);
+                }
+                else
+                {
+                    if (recording == true && record == false)
                     {
-                        if (recording == true && record == false)
-                        {
-                            Log.Information("stop recording");
-                            recording = false;
+                        Log.Information("stop recording");
+                        recording = false;
 
-                            // stop record
-                            binWriter.Close();
-                            binWriter.Dispose();
-                            binWriter = null;
+                        // stop record
+                        binWriter.Close();
+                        binWriter.Dispose();
+                        binWriter = null;
 
-                            onRecordStatusChange?.Invoke(this, false);
-                        }
-                    }
-
-                    int ts_data_count = ts_data_queue.Count;
-
-                    if (ts_data_count > 0)
-                    {
-                        //if (_ts_data_queue.TryDequeue(out data))
-                        //{                        
-                        data = ts_data_queue.Dequeue();
-
-                            if (record == true)
-                            {
-
-                                if (binWriter != null)
-                                {
-                                    if (ts_sync == true && data == 0x47)
-                                    {
-                                        Log.Information("TS Header Sync");
-                                        ts_sync = false;
-                                    }
-
-                                    if (ts_sync == false)
-                                    { 
-                                        binWriter.Write(data);
-                                    }
-                                }
-                            }
-                        //}
-                    }
-                    else
-                    {
-                        Thread.Sleep(100);
+                        onRecordStatusChange?.Invoke(this, false);
                     }
                 }
-            }
-            catch (ThreadAbortException)
-            {
-                //Log.Information("TS Recorder Thread: Closed");
-                Thread.ResetAbort();
+
+                int ts_data_count = ts_data_queue.Count;
+
+                if (ts_data_count > 0)
+                {
+                    //if (_ts_data_queue.TryDequeue(out data))
+                    //{                        
+                    data = ts_data_queue.Dequeue();
+
+                        if (record == true)
+                        {
+
+                            if (binWriter != null)
+                            {
+                                if (ts_sync == true && data == 0x47)
+                                {
+                                    Log.Information("TS Header Sync");
+                                    ts_sync = false;
+                                }
+
+                                if (ts_sync == false)
+                                { 
+                                    binWriter.Write(data);
+                                }
+                            }
+                        }
+                    //}
+                }
+                else
+                {
+                    Thread.Sleep(100);
+                }
             }
         }
     }

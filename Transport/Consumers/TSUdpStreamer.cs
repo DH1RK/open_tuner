@@ -86,93 +86,85 @@ namespace opentuner
 
             bool ts_sync = false;
 
-            try
+            while (_running)
             {
-                while (_running)
+
+                if (streaming == false && stream == true)
                 {
+                    streaming = true;
+                    ts_sync = false;
 
-                    if (streaming == false && stream == true)
+                    onStreamStatusChange?.Invoke(this, true);
+                }
+                else
+                {
+                    if (streaming == true && stream == false)
                     {
-                        streaming = true;
-                        ts_sync = false;
-
-                        onStreamStatusChange?.Invoke(this, true);
+                        streaming = false;
+                        onStreamStatusChange?.Invoke(this, false);
                     }
-                    else
+                }
+
+                // if we are streaming, throw away data until synced
+                if (streaming == true && ts_sync == false) 
+                {
+                    if (ts_data_queue.Count > 0)
                     {
-                        if (streaming == true && stream == false)
+                        if (ts_data_queue.TryPeek() == 0x47)
                         {
-                            streaming = false;
-                            onStreamStatusChange?.Invoke(this, false);
+                            Log.Information("TS Synced");
+                            ts_sync = true;
+                        }
+                        else
+                        {
+                            data = ts_data_queue.Dequeue();
                         }
                     }
+                }
 
-                    // if we are streaming, throw away data until synced
-                    if (streaming == true && ts_sync == false) 
+                // we are streaming and in sync
+                if (streaming && ts_sync)
+                {
+                    if (ts_data_queue.Count >= 188)
                     {
-                        if (ts_data_queue.Count > 0)
+
+                        if (ts_data_queue.TryPeek() != 0x47)
                         {
-                            if (ts_data_queue.TryPeek() == 0x47)
+                            Log.Information("TS Sync Lost");
+                            ts_sync = false;
+                            continue;
+                        }
+
+                        byte[] dt = new byte[188];
+                        int count = 0;
+
+                        while (count < 188)
+                        {
+                            if (ts_data_queue.Count > 0)
                             {
-                                Log.Information("TS Synced");
-                                ts_sync = true;
+                                data = ts_data_queue.Dequeue();
+                                dt[count++] = data;
                             }
                             else
                             {
-                                data = ts_data_queue.Dequeue();
+                                Log.Information("Warning: Trying to dequeue, but no bytes : TSUdpThread");
                             }
                         }
+
+                        udpClient.Send(dt, count, new IPEndPoint(vlcIpAddress, vlcPort));
                     }
-
-                    // we are streaming and in sync
-                    if (streaming && ts_sync)
+                    else  // streaming but not enough data yet
                     {
-                        if (ts_data_queue.Count >= 188)
-                        {
-
-                            if (ts_data_queue.TryPeek() != 0x47)
-                            {
-                                Log.Information("TS Sync Lost");
-                                ts_sync = false;
-                                continue;
-                            }
-
-                            byte[] dt = new byte[188];
-                            int count = 0;
-
-                            while (count < 188)
-                            {
-                                if (ts_data_queue.Count > 0)
-                                {
-                                    data = ts_data_queue.Dequeue();
-                                    dt[count++] = data;
-                                }
-                                else
-                                {
-                                    Log.Information("Warning: Trying to dequeue, but no bytes : TSUdpThread");
-                                }
-                            }
-
-                            udpClient.Send(dt, count, new IPEndPoint(vlcIpAddress, vlcPort));
-                        }
-                        else  // streaming but not enough data yet
-                        {
-                            Thread.Sleep(100);
-                        }
-                    }
-                    else
-                    {
-                        // throw away data
-                        if (ts_data_queue.Count > 0)
-                            ts_data_queue.Clear();
                         Thread.Sleep(100);
                     }
                 }
-            }
-            catch (ThreadAbortException)
-            {
-                //Log.Information("TS UDP Thread Closed");
-                Thread.ResetAbort();
+                else
+                {
+                    // throw away data
+                    if (ts_data_queue.Count > 0)
+                        ts_data_queue.Clear();
+                    Thread.Sleep(100);
+                }
             }
         }
     }

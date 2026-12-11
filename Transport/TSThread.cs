@@ -114,88 +114,80 @@ namespace opentuner
             bool bufferingData = false;
             Log.Information(">> Starting TS Worked Thread <<");
 
-            try
+            Log.Information("TS Thread: Starting...");
+
+            byte[] data = new byte[4096];
+            uint dataRead = 0;
+            bool more_data = false;     // the last read filled the buffer, so there is probably more waiting (issue #76)
+
+            while (true)
             {
-                Log.Information("TS Thread: Starting...");
+                // Wait on an Event, unless the last read left data behind: the event is set once per datagram and
+                // several datagrams arriving in a burst only wake this thread once.
+                if (!more_data)
+                    thread_wait_event_handle.WaitOne();
 
-                byte[] data = new byte[4096];
-                uint dataRead = 0;
-                bool more_data = false;     // the last read filled the buffer, so there is probably more waiting (issue #76)
-
-                while (true)
+                if (ts_build_queue == false)
                 {
-                    // Wait on an Event, unless the last read left data behind: the event is set once per datagram and
-                    // several datagrams arriving in a burst only wake this thread once.
-                    if (!more_data)
-                        thread_wait_event_handle.WaitOne();
+                    if (flush_ts_callback != null)
+                        flush_ts_callback();
 
-                    if (ts_build_queue == false)
+                    bufferingData = false;
+                    more_data = false;
+                    registered_consumers[0].Clear();
+                    if (shutdown_worker_thread)
                     {
-                        if (flush_ts_callback != null)
-                            flush_ts_callback();
-
-                        bufferingData = false;
-                        more_data = false;
-                        registered_consumers[0].Clear();
-                        if (shutdown_worker_thread)
-                        {
-                            worker_thread_stopped = true;
-                            break;
-                        }
-                        else
-                        {
-                            continue;
-                        }
+                        worker_thread_stopped = true;
+                        break;
                     }
-
-                    if (ts_build_queue == true && bufferingData == false)
+                    else
                     {
-                        if (flush_ts_callback != null)
-                            flush_ts_callback();
-
-                        registered_consumers[0].Clear();
-                        PlayerFilter.Reset();
-                        bufferingData = true;
-                    }
-
-                    if (bufferingData == true)
-                    {
-                        dataRead = 0;
-
-                        if (read_ts_callback(ref data, ref dataRead) != 0)
-                            Log.Information("Read Error");
-
-                        more_data = dataRead >= data.Length;
-
-                        if (dataRead > 0)
-                        {
-                            Interlocked.Add(ref total_bytes_read, dataRead);
-
-                            long dropped_before = DroppedBytesOfConsumers();
-
-                            // the first consumer is the media player: through the PID filter
-                            if (registered_consumers[0] != null)
-                                PlayerFilter.Push(data, (int)dataRead, registered_consumers[0]);
-
-                            for (int c = 0; c < dataRead; c++)
-                            {
-                                for (int consumers = 1; consumers < registered_consumers.Count; consumers++)
-                                {
-                                    if (registered_consumers[consumers] != null)
-                                        registered_consumers[consumers].Enqueue(data[c]);
-                                }
-                            }
-
-                            if (DroppedBytesOfConsumers() > dropped_before)
-                                Health.AddBufferOverflow();
-                        }
+                        continue;
                     }
                 }
-            }
-            catch (ThreadAbortException)
-            {
-                //Log.Information("TS Thread: Closed");
-                Thread.ResetAbort();
+
+                if (ts_build_queue == true && bufferingData == false)
+                {
+                    if (flush_ts_callback != null)
+                        flush_ts_callback();
+
+                    registered_consumers[0].Clear();
+                    PlayerFilter.Reset();
+                    bufferingData = true;
+                }
+
+                if (bufferingData == true)
+                {
+                    dataRead = 0;
+
+                    if (read_ts_callback(ref data, ref dataRead) != 0)
+                        Log.Information("Read Error");
+
+                    more_data = dataRead >= data.Length;
+
+                    if (dataRead > 0)
+                    {
+                        Interlocked.Add(ref total_bytes_read, dataRead);
+
+                        long dropped_before = DroppedBytesOfConsumers();
+
+                        // the first consumer is the media player: through the PID filter
+                        if (registered_consumers[0] != null)
+                            PlayerFilter.Push(data, (int)dataRead, registered_consumers[0]);
+
+                        for (int c = 0; c < dataRead; c++)
+                        {
+                            for (int consumers = 1; consumers < registered_consumers.Count; consumers++)
+                            {
+                                if (registered_consumers[consumers] != null)
+                                    registered_consumers[consumers].Enqueue(data[c]);
+                            }
+                        }
+
+                        if (DroppedBytesOfConsumers() > dropped_before)
+                            Health.AddBufferOverflow();
+                    }
+                }
             }
         }
     }
