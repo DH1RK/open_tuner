@@ -23,16 +23,43 @@ namespace opentuner
             return VideoWidth > 0 && VideoHeight > 0 ? VideoWidth + " x " + VideoHeight : "";
         }
 
-        // "MP2, 48000 Hz, 2 channels" for the Audio Info line of the Properties (codec, rate and channels in one line, #257)
-        public string AudioInfoText()
+        // "MP2, 48000 Hz, 2 channels" for the Audio Info line of the Properties (codec, rate and channels in one line, #257).
+        // If the media player shows the picture and no audio although the PMT names an audio stream, the line says what
+        // is sent: "E-AC-3 (not supported)" (#312).
+        public string AudioInfoText(TSAnalysis analysis)
         {
-            string codec = AudioCodecDisplayName(AudioCodec);
+            string codec = AudioCodecText(analysis);
             string rest = AudioRate > 0 ? AudioRate + " Hz, " + AudioChannels + " channels" : "";
 
             if (codec.Length == 0)
                 return rest;
+            if (codec.EndsWith("?"))
+                return codec.TrimEnd('?') + " (not supported)";
 
             return rest.Length == 0 ? codec : codec + ", " + rest;
+        }
+
+        // The audio codec for the info line and the signal report: "Opus", "AAC", "AAC+" (HE-AAC: the decoder delivers
+        // twice the rate of the ADTS header), "E-AC-3?" = sent but not played, "" = not known.
+        public string AudioCodecText(TSAnalysis analysis)
+        {
+            string codec = AudioCodecDisplayName(AudioCodec);
+            if (codec == "AAC" && analysis.AacRate > 0 && AudioRate >= 2 * analysis.AacRate)
+                return "AAC+";
+            if (codec.Length > 0 || AudioRate > 0)
+                return codec;
+
+            bool picture = VideoWidth > 0 || !string.IsNullOrWhiteSpace(VideoCodec);
+            if (!picture || analysis.Pids == null)
+                return "";
+
+            foreach (TSPidInfo pid in analysis.Pids)
+            {
+                if (pid.Category == 2)
+                    return (TSAnalyzer.AudioTypeName(pid.StreamType) ?? "unknown") + "?";
+            }
+
+            return "";
         }
 
         // The media players report the codec differently (VLC: FourCC like "hevc"/"h264", FFMPEG: ffmpeg names like
@@ -156,6 +183,8 @@ namespace opentuner
                     return "AC-3";
                 case "eac3": case "ec-3": case "eac-3":
                     return "E-AC-3";
+                case "opus":
+                    return "Opus";
                 default:
                     return c.ToUpperInvariant();
             }

@@ -789,10 +789,13 @@ namespace opentuner.MediaSources.Minitiouner
             _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, analysis));
             _tuner.UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(analysis.Av1Label));
             _tuner.UpdateValue("video_resolution", MediaStatus.VideoResolutionText(video_res, analysis));
-            _tuner.UpdateValue("audio_info", media_status.AudioInfoText());
+            _tuner.UpdateValue("audio_info", media_status.AudioInfoText(analysis));
 
             if (player == 0) last_video_codec_0 = media_status.VideoCodec;
             else if (player == 1) last_video_codec_1 = media_status.VideoCodec;
+
+            if (player == 0) last_audio_codec_0 = media_status.AudioCodecText(analysis);
+            else if (player == 1) last_audio_codec_1 = media_status.AudioCodecText(analysis);
 
             nim_thread?.UpdateVideoCodec(player, media_status.VideoCodec);
         }
@@ -1015,9 +1018,11 @@ namespace opentuner.MediaSources.Minitiouner
 
                 _tuner1_properties.UpdateValue("video_codec", "");
                 _tuner1_properties.UpdateValueTextColor("video_codec", Color.Empty);
-                _tuner1_properties.UpdateValue("video_resolution", "");                    
-                _tuner1_properties.UpdateValue("audio_codec", "");
-                _tuner1_properties.UpdateValue("audio_rate", "");
+                _tuner1_properties.UpdateValue("video_resolution", "");
+                _tuner1_properties.UpdateValue("audio_info", "");
+                last_video_codec_0 = "";
+                last_audio_codec_0 = "";
+                nim_thread?.UpdateVideoCodec(0, "");
 
                 // stop recording if recording
                 // _ts_recorders/_ts_streamers can still be null here: the Minitiouner status-read
@@ -1084,10 +1089,11 @@ namespace opentuner.MediaSources.Minitiouner
             source_data.mer = mer;
             source_data.db_margin = dbmargin;
             source_data.service_name = _tuner1_properties.GetValue("service_name");
-            source_data.symbol_rate = (int)(new_status.T1P2_symbol_rate / 1000);
+            source_data.symbol_rate = new_status.T1P2_demod_status > 1 ? (int)(new_status.T1P2_symbol_rate / 1000) : (int)current_sr_0;
             source_data.demode_state = lookups.demod_state_lookup[new_status.T1P2_demod_status];
             source_data.modcode = modcod_text;
             source_data.video_codec = last_video_codec_0;
+            source_data.audio_codec = last_audio_codec_0;
             source_data.fec_manual = Pick(_settings.FecManual, 0, false);
             source_data.pid_manual = !Pick(_settings.PidAuto, 0, true);
 
@@ -1151,8 +1157,10 @@ namespace opentuner.MediaSources.Minitiouner
                     _tuner2_properties.UpdateValue("video_codec", "");
                     _tuner2_properties.UpdateValueTextColor("video_codec", Color.Empty);
                     _tuner2_properties.UpdateValue("video_resolution", "");
-                    _tuner2_properties.UpdateValue("audio_codec", "");
-                    _tuner2_properties.UpdateValue("audio_rate", "");
+                    _tuner2_properties.UpdateValue("audio_info", "");
+                    last_video_codec_1 = "";
+                    last_audio_codec_1 = "";
+                    nim_thread?.UpdateVideoCodec(1, "");
 
 
                     // stop recording if recording
@@ -1218,10 +1226,11 @@ namespace opentuner.MediaSources.Minitiouner
                 source_data_2.db_margin = dbmargin;
                 source_data_2.service_name = _tuner2_properties.GetValue("service_name");
                 source_data_2.demod_locked = (new_status.T2P1_demod_status > 1);
-                source_data_2.symbol_rate = (int)(new_status.T2P1_symbol_rate / 1000);
+                source_data_2.symbol_rate = new_status.T2P1_demod_status > 1 ? (int)(new_status.T2P1_symbol_rate / 1000) : (int)current_sr_1;
                 source_data_2.demode_state = lookups.demod_state_lookup[new_status.T2P1_demod_status];
                 source_data_2.modcode = modcod_text;
                 source_data_2.video_codec = last_video_codec_1;
+                source_data_2.audio_codec = last_audio_codec_1;
                 source_data_2.fec_manual = Pick(_settings.FecManual, 1, false);
                 source_data_2.pid_manual = !Pick(_settings.PidAuto, 1, true);
 
@@ -1467,6 +1476,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.Add("Mer", last_mer_0);
                 data.Add("SR", current_sr_0.ToString());
                 data.Add("VideoCodec", ReportVideoCodec(last_video_codec_0, ts_parser_thread));
+                data.Add("AudioCodec", last_audio_codec_0);
                 data.Add("Frequency", ((float)(current_frequency_0 + _settings.Offset1) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", TsErrorText(ts_parser_thread, ts_thread));
             }
@@ -1479,6 +1489,7 @@ namespace opentuner.MediaSources.Minitiouner
                 data.Add("Mer", last_mer_1);
                 data.Add("SR", current_sr_1.ToString());
                 data.Add("VideoCodec", ReportVideoCodec(last_video_codec_1, ts_parser_thread2));
+                data.Add("AudioCodec", last_audio_codec_1);
                 data.Add("Frequency", ((float)(current_frequency_1 + _settings.Offset2) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", TsErrorText(ts_parser_thread2, ts_thread2));
             }

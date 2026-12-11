@@ -1131,7 +1131,7 @@ namespace opentuner
             //string signalReport = "SigReport: " + lblServiceName.Text.ToString() + "/" + lblServiceProvider.Text.ToString() + " - " + lbldbMargin.Text.ToString() + " (" + lblMer.Text.ToString() + ") - " + lblSR.Text.ToString() + "" + " - " + (freq).ToString() + " ";
             string signalReport = _settings.sigreport_template.ToString();
 
-            // SigReport: {SN}/{SP} - {DBM} - ({MER}) - {SR} - {VCODEC} - {FREQ} - {TSERR}
+            // SigReport: {SN}/{SP} - {DBM} - ({MER}) - {SR} - {VCODEC}/{ACODEC} - {FREQ} - {TSERR}
 
             signalReport = signalReport.Replace("{SN}", data["ServiceName"]);
             signalReport = signalReport.Replace("{SP}", data["ServiceProvider"]);
@@ -1139,6 +1139,12 @@ namespace opentuner
             signalReport = signalReport.Replace("{MER}", data["Mer"] + " dB");
             signalReport = signalReport.Replace("{SR}", data["SR"] + "");
             signalReport = signalReport.Replace("{VCODEC}", MediaStatus.CodecDisplayName(data["VideoCodec"] + ""));
+            string audio_codec;
+            if (!data.TryGetValue("AudioCodec", out audio_codec))
+                audio_codec = "";
+            if (audio_codec.Length == 0)   // no "/" or " - " left over in front of the empty placeholder
+                signalReport = signalReport.Replace("/{ACODEC}", "").Replace(" - {ACODEC}", "");
+            signalReport = signalReport.Replace("{ACODEC}", audio_codec);
             signalReport = signalReport.Replace("{FREQ}", data["Frequency"] + "");
 
             // TS errors of the last few seconds (MiniTiouner only, other sources don't provide them). Without any

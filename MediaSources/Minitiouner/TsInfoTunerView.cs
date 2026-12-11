@@ -292,6 +292,8 @@ namespace opentuner.MediaSources.Minitiouner
                 case 0x11: name = "Audio"; type = "AAC LATM"; return;
                 case 0x81: name = "Audio"; type = "AC-3"; return;
                 case 0x87: name = "Audio"; type = "E-AC-3"; return;
+                case 0x82: name = "Audio"; type = "DTS"; return;
+                case TSAnalyzer.StreamTypeOpus: name = "Audio"; type = "Opus"; return;
                 case 0x06: name = "Data"; type = "private data"; return;
                 case -1: name = "Unknown"; type = "(not in a PMT)"; return;
                 default: name = "Data"; type = "type 0x" + pid.StreamType.ToString("X2"); return;

@@ -13,6 +13,7 @@
         public string modcode = "";
         public string video_codec = "";   // as the media player reports it, see MediaStatus.CodecDisplayName
         public int video_codec_label = 0; // how the PMT labels an AV1 video, see TSAnalysis.Av1Label: 1 = correct (green), 2 = without the AV01 descriptor (orange)
+        public string audio_codec = "";   // see MediaStatus.AudioCodecText
         public int volume = 0;
         public int balance = 0;   // audio balance, -100 left .. 0 centre .. +100 right (#257)
         public bool streaming = false;

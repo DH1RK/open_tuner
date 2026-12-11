@@ -79,6 +79,7 @@ namespace opentuner.MediaSources.Longmynd
         private string last_dbm_0 = "";
         private string last_mer_0 = "";
         private string last_video_codec_0 = "";
+        private string last_audio_codec_0 = "";
 
         string _mediaPath = "";
 
@@ -312,6 +313,7 @@ namespace opentuner.MediaSources.Longmynd
                 case TSAnalyzer.StreamTypeAv1: return "AV1";
                 case TSAnalyzer.StreamTypeAv1NoDescriptor: return "AV1 (no AV01 descriptor)";
                 case 0x81: return "AC-3";
+                case TSAnalyzer.StreamTypeOpus: return "Opus";
                 default: return "type 0x" + stream_type.ToString("X2");
             }
         }

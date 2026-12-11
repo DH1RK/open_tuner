@@ -50,6 +50,9 @@ namespace opentuner.MediaSources.WinterHill
         private string[] last_dbm = new string[4] { "", "", "", "" };
         private string[] last_mer = new string[4] { "", "", "", "" };
         private string[] last_video_codec = new string[4] { "", "", "", "" };
+        private string[] last_audio_codec = new string[4] { "", "", "", "" };
+        private uint[] _requested_sr = new uint[4];          // kS, what OpenTuner asked for (shown without a lock)
+        private bool[] _was_locked = new bool[4];
         
         private int[] demodstate = new int[4] {0, 0, 0, 0};
 
@@ -445,6 +448,7 @@ namespace opentuner.MediaSources.WinterHill
             // the service name still belongs to the old signal (#206)
             if (device >= 0 && device < 4)
             {
+                _requested_sr[device] = symbol_rate;
                 _tuner_properties?[device]?.UpdateValue("service_name", "");
                 _tuner_properties?[device]?.UpdateValue("service_name_provider", "");
                 _tsinfo_views?[device]?.SetService("", "");

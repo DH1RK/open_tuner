@@ -151,7 +151,7 @@
             this.label14.Size = new System.Drawing.Size(330, 112);
             this.label14.TabIndex = 5;
             this.label14.Text = "{SN} - ServiceName\r\n{SP} - ServiceProvider\r\n{DBM} - db Margin (D)\r\n{MER} - Mer\r\n{" +
-    "SR} - Symbol Rate\r\n{VCODEC} - Video Codec\r\n{FREQ} - Freq\r\n{TSERR} - TS errors, last 10 s (MiniTiouner)";
+    "SR} - Symbol Rate\r\n{VCODEC} / {ACODEC} - Video / Audio Codec\r\n{FREQ} - Freq\r\n{TSERR} - TS errors, last 10 s (MiniTiouner)";
             // 
             // txtSigReportTemplate
             // 

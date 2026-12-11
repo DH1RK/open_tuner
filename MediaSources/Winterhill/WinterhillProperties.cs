@@ -632,7 +632,9 @@ namespace opentuner.MediaSources.WinterHill
             _tuner_properties[player].UpdateValue("video_codec", MediaStatus.CodecDisplayName(media_status.VideoCodec));
             _tuner_properties[player].UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(_ts_parsers[player] != null ? _ts_parsers[player].Analyzer.Av1Label : 0));
             _tuner_properties[player].UpdateValue("video_resolution", video_res);
-            _tuner_properties[player].UpdateValue("audio_info", media_status.AudioInfoText());
+            TSAnalysis analysis = _ts_parsers[player] != null ? _ts_parsers[player].Analyzer.Get() : default(TSAnalysis);
+            _tuner_properties[player].UpdateValue("audio_info", media_status.AudioInfoText(analysis));
+            last_audio_codec[player] = media_status.AudioCodecText(analysis);
 
             last_video_codec[player] = media_status.VideoCodec;
         }
@@ -804,12 +806,25 @@ namespace opentuner.MediaSources.WinterHill
                     source_data.db_margin = db_margin_d;
                     int symbol_rate_i = 0;
                     int.TryParse(rx.symbol_rate, NumberStyles.Number, CultureInfo.InvariantCulture, out symbol_rate_i);
-                    source_data.symbol_rate = symbol_rate_i;
                     source_data.demod_locked = (rx.scanstate == 2 || rx.scanstate == 3);
+                    // without a lock: the rate that was asked for, and nothing of the last signal. Only when the lock is
+                    // lost (not on every message), the player may know its codecs before the status says locked.
+                    source_data.symbol_rate = source_data.demod_locked || _requested_sr[c] == 0 ? symbol_rate_i : (int)_requested_sr[c];
+                    if (_was_locked[c] && !source_data.demod_locked)
+                    {
+                        last_video_codec[c] = "";
+                        last_audio_codec[c] = "";
+                        _tuner_properties[c].UpdateValue("video_codec", "");
+                        _tuner_properties[c].UpdateValueTextColor("video_codec", System.Drawing.Color.Empty);
+                        _tuner_properties[c].UpdateValue("video_resolution", "");
+                        _tuner_properties[c].UpdateValue("audio_info", "");
+                    }
+                    _was_locked[c] = source_data.demod_locked;
                     source_data.service_name = rx.service_name;
                     source_data.demode_state = scanstate_lookup[rx.scanstate];
                     source_data.modcode = rx.modcod.ToString();
                     source_data.video_codec = last_video_codec[c];
+                    source_data.audio_codec = last_audio_codec[c];
                     source_data.video_codec_label = _ts_parsers[c] != null ? _ts_parsers[c].Analyzer.Av1Label : 0;
 
                     if (_media_player.Count() > c)
@@ -881,6 +896,7 @@ namespace opentuner.MediaSources.WinterHill
             data.Add("Mer", last_mer[device]);
             data.Add("SR", _current_sr[device].ToString());
             data.Add("VideoCodec", last_video_codec[device]);
+            data.Add("AudioCodec", last_audio_codec[device]);
             data.Add("Frequency", ((float)(_current_frequency[device] + _current_offset[device])/1000.0f).ToString("F", nfi));
 
             return data;
