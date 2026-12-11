@@ -1,4 +1,9 @@
-﻿using opentuner.MediaPlayers;
+﻿// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 DH1RK
+// Additional attribution term under section 7(b) of the GNU GPL v3: see ADDITIONAL-TERMS.md in this folder.
+// Parts follow the WinterHill source of OpenTuner, those keep the copyright of their authors.
+
+using opentuner.MediaPlayers;
 using opentuner.MediaSources.Minitiouner;
 using opentuner.Utilities;
 using Serilog;

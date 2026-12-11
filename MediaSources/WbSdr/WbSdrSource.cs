@@ -1,4 +1,9 @@
-﻿using opentuner.MediaPlayers;
+﻿// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 DH1RK
+// Additional attribution term under section 7(b) of the GNU GPL v3: see ADDITIONAL-TERMS.md in this folder.
+// Parts follow the WinterHill source of OpenTuner, those keep the copyright of their authors.
+
+using opentuner.MediaPlayers;
 using opentuner.Utilities;
 using Serilog;
 using System;
@@ -70,11 +75,12 @@ namespace opentuner.MediaSources.WbSdr
 
         public override string GetDescription()
         {
-            return "Receives the whole wideband transponder with one SDR and splits it into " + Tuners + " tuners:" +
-                Environment.NewLine + Environment.NewLine +
-                "PlutoSDR compatible radios on the network," + Environment.NewLine +
-                "e.g. PlutoSky or LibreSDR (receive only)" + Environment.NewLine + Environment.NewLine +
-                "Receiver based on OnAir by Kristijonas Adomaitis - https://on-air.dev" + Environment.NewLine;
+            return Tuners + " tuners from one SDR on the network (receive only):" + Environment.NewLine +
+                "PlutoSky, LibreSDR or another PlutoSDR compatible" + Environment.NewLine + Environment.NewLine +
+                "WB SDR-Receiver by DH1RK - https://github.com/DH1RK/open_tuner" + Environment.NewLine +
+                // the two lines below are required by OnAir (ADDITIONAL-TERMS.md of OnAir), keep them unchanged
+                "Based on OnAir by Kristijonas Adomaitis - https://on-air.dev" + Environment.NewLine +
+                "OnAir contributors: https://github.com/adswill/OnAir-SDR/blob/main/CONTRIBUTORS.md" + Environment.NewLine;
         }
 
         public override string GetMoreInfoLink()
