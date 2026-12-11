@@ -153,4 +153,17 @@
     <Copy SourceFiles="$(LibiioNativePath)libusb-1.0.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
 
+  <!-- WB SDR-Receiver source (#323, MediaSources\WbSdr). The native receiver library ot_sdr.dll and the libraries it needs are not in
+       the repository: build https://github.com/DH1RK/ot-sdr-core (folder ot) and point OtSdrNativePath at its build\ot\ folder, on
+       the command line (-p:OtSdrNativePath=...\build\ot\) or per machine in OtSdrNative.local.props next to this file (not versioned).
+       The build copies the DLLs into $(OutDir)otsdr\. Without them the copy is skipped and the source says that the library is missing. -->
+  <Import Project="OtSdrNative.local.props" Condition="Exists('OtSdrNative.local.props')" />
+
+  <Target Name="EnsureOtSdrBundled" AfterTargets="Build" Condition="'$(OtSdrNativePath)' != '' And Exists('$(OtSdrNativePath)ot_sdr.dll')">
+    <ItemGroup>
+      <_OtSdrNativeSource Include="$(OtSdrNativePath)*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_OtSdrNativeSource)" DestinationFolder="$(OutDir)otsdr\" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>
