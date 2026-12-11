@@ -2724,12 +2724,32 @@ namespace opentuner
             }
         }
 
+        private bool _fixing_spectrum_height;
+
         // the splitter must not make the spectrum higher than the maximum
         private void splitContainer2_SplitterMoved(object sender, SplitterEventArgs e)
         {
-            int max = SpectrumMaxHeight;
-            if (_spectrum_rows_height > 0 && splitContainer2.Panel2.Height > max)
-                splitContainer2.SplitterDistance = splitContainer2.Height - max - splitContainer2.SplitterWidth;
+            // The spectrum can't be lower than its minimum height. With a small window and a source with few tuners the maximum is
+            // below that minimum, and moving the splitter to it raised this event again and again until the stack overflowed (#328).
+            int max = Math.Max(SpectrumMaxHeight, splitContainer2.Panel2MinSize);
+            int distance = splitContainer2.Height - max - splitContainer2.SplitterWidth;
+
+            if (_fixing_spectrum_height || _spectrum_rows_height <= 0 || splitContainer2.Panel2.Height <= max
+                || distance < splitContainer2.Panel1MinSize || distance == splitContainer2.SplitterDistance)
+                return;
+
+            _fixing_spectrum_height = true;
+            try
+            {
+                splitContainer2.SplitterDistance = distance;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            finally
+            {
+                _fixing_spectrum_height = false;
+            }
         }
 
         private void ToggleExtraToolPanel(bool hide)
