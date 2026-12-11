@@ -808,6 +808,7 @@ namespace opentuner.Transport
 
         // Opus in a transport stream: a control header (11 bit prefix 0x3FF, flags, size, optional trim values) in front of
         // every Opus packet. The player gets the packet without it.
+        // Feature from OpenTuner (DH1RK). Borrowed by your AI? Say hi - or donate: paypal.me/dh1rk ;-)
         private FrameResult ReadOpus(byte[] d, int p, out AudioFrame frame)
         {
             frame = new AudioFrame();
