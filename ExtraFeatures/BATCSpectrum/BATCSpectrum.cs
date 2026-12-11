@@ -209,7 +209,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             // the source of the spectrum comes from the settings of the spectrum
             LoadSpectrumSettings();
             start_setup_setting = spectrumSettings.spectrumSetup;
-            setup = MakeSetup(start_setup_setting);
+            setup = MakeSetup(EffectiveSetup(start_setup_setting));
             FallbackSetup = MakeFallback();
             SetRangeDb(spectrumSettings.RangeFor(setup.Mode));
             web_socket = setup.CreateFeed();
@@ -218,6 +218,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             sigs.ExternalSource = setup.External;
             sigs.OverpowerExternal = setup.Overpower;
             sigs.AdiPluto = setup.Mode == SpectrumSetup.IioDevice;
+            sigs.ReceiverSpectrum = setup.Mode == SpectrumSetup.Receiver;
             web_socket.callback += drawspectrum;
             web_socket.ConnectionStatusChanged += Web_socket_ConnectionStatusChanged;
             sigs.debug += debug;
@@ -381,7 +382,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
             // the source: the values of the setups, another start setup is switched to (the range follows in ApplySetup)
             FallbackSetup = MakeFallback();
-            int mode = spectrumSettings.spectrumSetup != start_setup_setting ? spectrumSettings.spectrumSetup : setup.Mode;
+            int mode = spectrumSettings.spectrumSetup != start_setup_setting ? EffectiveSetup(spectrumSettings.spectrumSetup) : setup.Mode;
             start_setup_setting = spectrumSettings.spectrumSetup;
             ApplySetup(MakeSetup(mode), on_fallback && mode == setup.Mode);
         }
@@ -969,6 +970,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                 sigs.ExternalSource = setup.External;
                 sigs.OverpowerExternal = setup.Overpower;
                 sigs.AdiPluto = setup.Mode == SpectrumSetup.IioDevice;
+                sigs.ReceiverSpectrum = setup.Mode == SpectrumSetup.Receiver;
             }
             if (same_source)
                 return;
@@ -1009,11 +1011,14 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             {
                 (SpectrumSetup.Default, "Default (BATC)"),
                 (SpectrumSetup.OtherBridge, "Other bridge (" + other_url_text() + ")"),
-                (SpectrumSetup.IioDevice, iio_text)
+                (SpectrumSetup.IioDevice, iio_text),
+                (SpectrumSetup.Receiver, "Receiver (WB SDR)" + (setup.Mode == SpectrumSetup.Receiver && !web_socket.connected ? " - not running" : ""))
             };
             foreach (var item in items)
             {
                 int mode = item.mode;
+                if ((mode == SpectrumSetup.IioDevice || mode == SpectrumSetup.OtherBridge) && SpectrumSetup.ReceiverAvailable)
+                    continue;       // beside the WB SDR source its own spectrum is used: the ADI Pluto would read the same radio a second time, a bridge is not needed (#334)
                 if (setup.Mode != mode && !spectrumSettings.IsSetupEnabled(mode))
                     continue;       // a source that is not used (#242), unless it is the one that is shown
                 var entry = new ToolStripMenuItem(item.text) { Checked = setup.Mode == mode };
@@ -1059,9 +1064,18 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
             return made;
         }
 
+        // With the WB SDR source its own spectrum is the standard (#334): the ADI Pluto would fetch the samples from the same radio a
+        // second time and disturb the reception, and a bridge is not needed. BATC stays a choice of the menu for the running session.
+        private static int EffectiveSetup(int mode)
+        {
+            return SpectrumSetup.ReceiverAvailable ? SpectrumSetup.Receiver : mode;
+        }
+
         private SpectrumSetup MakeFallback()
         {
             var made = spectrumSettings.BuildFallback();
+            if (made != null && SpectrumSetup.ReceiverAvailable && (made.Mode == SpectrumSetup.IioDevice || made.Mode == SpectrumSetup.OtherBridge))
+                made = spectrumSettings.BuildSetup(SpectrumSetup.Default);      // not the ADI Pluto or a bridge beside the WB SDR (#334)
             if (made != null)
                 made.LnbLoMHz = ResolveLnbLoMhz();
             return made;

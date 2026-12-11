@@ -87,13 +87,15 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
 
         public bool IsSetupEnabled(int mode)
         {
+            if (mode == SpectrumSetup.Receiver)
+                return SpectrumSetup.ReceiverAvailable;
             return mode == SpectrumSetup.IioDevice ? IsIioEnabled() : mode == SpectrumSetup.OtherBridge ? IsBridgeEnabled() : true;
         }
 
         // the range of the source that is shown (0 or a nonsense value in the file: the default of the source)
         public double RangeFor(int setup_mode)
         {
-            if (setup_mode == SpectrumSetup.IioDevice)
+            if (setup_mode == SpectrumSetup.IioDevice || setup_mode == SpectrumSetup.Receiver)
                 return rangeIioDb >= 1 ? rangeIioDb : RangeIioDefaultDb;
             if (setup_mode == SpectrumSetup.OtherBridge)
                 return rangeBridgeDb >= 1 ? rangeBridgeDb : RangeBridgeDefaultDb;
@@ -128,7 +130,7 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         // the numbers of the setups there are (1 was the PlutoSky R2 and is free)
         public static bool IsKnownSetup(int mode)
         {
-            return mode == SpectrumSetup.Default || mode == SpectrumSetup.OtherBridge || mode == SpectrumSetup.IioDevice;
+            return mode == SpectrumSetup.Default || mode == SpectrumSetup.OtherBridge || mode == SpectrumSetup.IioDevice || mode == SpectrumSetup.Receiver;
         }
     }
 }
