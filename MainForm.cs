@@ -10,6 +10,7 @@ using opentuner.MediaSources;
 using opentuner.MediaSources.Minitiouner;
 using opentuner.MediaSources.Longmynd;
 using opentuner.MediaSources.WinterHill;
+using opentuner.MediaSources.WbSdr;
 
 using opentuner.MediaPlayers;
 using opentuner.MediaPlayers.MPV;
@@ -252,18 +253,18 @@ namespace opentuner
 
                         if (int.TryParse(args[i + 1], out new_default_source))
                         {
-                            if (new_default_source < 3 && new_default_source >= 0)
+                            if (new_default_source < 4 && new_default_source >= 0)
                             {
                                 _settings.default_source = new_default_source;
                             }
                             else
                             {
-                                Log.Error(args[i + 1] + " is not a valid default source parameter. 0-2 Expected");
+                                Log.Error(args[i + 1] + " is not a valid default source parameter. 0-3 Expected");
                             }
                         }
                         else
                         {
-                            Log.Error(args[i + 1] + " is not a valid default source parameter. 0-2 Expected");
+                            Log.Error(args[i + 1] + " is not a valid default source parameter. 0-3 Expected");
                         }
                         i += 1;
                         break;
@@ -424,6 +425,7 @@ namespace opentuner
             _availableSources.Add(new MinitiounerMultiSource());
             _availableSources.Add(new LongmyndSource());
             _availableSources.Add(new WinterHillSource());
+            _availableSources.Add(new WbSdrSource());
 
             comboAvailableSources.Items.Clear();
 

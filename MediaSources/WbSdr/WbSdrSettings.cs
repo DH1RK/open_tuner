@@ -1,0 +1,26 @@
+﻿// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 DH1RK
+// Additional attribution term under section 7(b) of the GNU GPL v3: see ADDITIONAL-TERMS.md in this folder.
+
+namespace opentuner.MediaSources.WbSdr
+{
+    public class WbSdrSettings
+    {
+        public string SdrAddress = "192.168.2.1";
+
+        public uint LnbOffset = 9750000;            // kHz, LNB oscillator, the same for all tuners
+        public uint CenterFrequency = 10494500;     // kHz, centre of the capture (satellite frequency)
+
+        public int CaptureMode = 0;                 // index into WbSdrSource.CaptureModes
+        public int Gain = -1;                       // dB, -1 = automatic (the radio's slow AGC)
+        public bool UseGpu = true;                  // error correction on the graphics card
+
+        // per tuner: kHz and kS, a symbol rate of 0 leaves the tuner off
+        public uint[] DefaultFrequency = new uint[] { 10491500, 10491500, 10491500, 10491500 };
+        public uint[] DefaultSR = new uint[] { 1500, 0, 0, 0 };
+
+        public uint[] DefaultVolume = new uint[] { 50, 50, 50, 50 };
+        public int[] DefaultBalance = new int[] { 0, 0, 0, 0 };   // -100 left .. 0 centre .. +100 right (#257)
+        public bool[] DefaultMuted = new bool[] { true, true, true, true };
+    }
+}
