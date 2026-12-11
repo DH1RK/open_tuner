@@ -365,6 +365,7 @@ namespace opentuner
             WireSplitterReset(splitContainer4, splitContainer4_MouseDoubleClick);
             WireSplitterReset(splitContainer5, splitContainer5_MouseDoubleClick);
             DarkTheme.Apply(this, menuStrip1);
+            BuildDonateMenu();   // after the theme, which makes every menu entry white
             DarkTheme.DarkScrollBars(PropertiesPage);   // the page of the first board scrolls itself; further boards have their own panel (#272)
 
             Application.AddMessageFilter(this);
@@ -2631,11 +2632,7 @@ namespace opentuner
 
         private void linkSupport_Click(object sender, EventArgs e)
         {
-            // Fork only: offer both the original author and the fork maintainer
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("Original author (ZR6TG)", null, (s, a) => opentuner.Utilities.CommonFunctions.OpenUrl("https://www.buymeacoffee.com/zr6tg/"));
-            menu.Items.Add("This fork (DH1RK)", null, (s, a) => opentuner.Utilities.CommonFunctions.OpenUrl("https://paypal.me/dh1rk"));
-            menu.Show(linkSupport, new System.Drawing.Point(0, linkSupport.Height));
+            OpenDonatePage();
         }
 
         private void linkBatc_Click(object sender, EventArgs e)
