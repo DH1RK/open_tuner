@@ -96,6 +96,13 @@ namespace opentuner.MediaSources.WbSdr
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ots_get_radio_status(IntPtr receiver, ref RadioStatus status);
 
+        // The spectrum of the whole capture in dB (relative to full scale), lowest frequency first (DC in the middle), SpectrumBins values.
+        // Returns the number of values, 0 as long as there is no spectrum yet (#334).
+        public const int SpectrumBins = 4096;
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ots_get_spectrum(IntPtr receiver, float[] db, int count, out float floor_db);
+
         // the zero terminated UTF-8 text of a fixed size field
         public static string Text(byte[] field)
         {

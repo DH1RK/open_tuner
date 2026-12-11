@@ -61,6 +61,7 @@ namespace opentuner.MediaSources.WbSdr
         private readonly uint[] _frequency = new uint[Tuners];      // kHz, satellite frequency (incl. the LNB oscillator)
         private readonly uint[] _symbol_rate = new uint[Tuners];    // kS, 0 = tuner off
         private readonly bool[] _playing = new bool[Tuners];
+        private readonly object _receiver_lock = new object();     // the spectrum is read from another thread while the receiver is closed (#334)
 
         public WbSdrSource()
         {
@@ -118,6 +119,12 @@ namespace opentuner.MediaSources.WbSdr
                 MessageBox.Show(why, GetName(), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return -1;
             }
+
+            // the spectrum display can take the spectrum of the receiver (#334); rate and centre are those of the capture
+            double sample_rate_mhz = Capture.SampleRate / 1e6;
+            double center_if_mhz = ((double)_settings.CenterFrequency - _settings.LnbOffset) / 1000.0;
+            SpectrumSetup.ReceiverFeedFactory = setup => new WbSdrSpectrumFeed(GetSpectrum, sample_rate_mhz, center_if_mhz, setup.LnbLoMHz,
+                setup.IioAverageSeconds, setup.IioSmoothBins);
 
             _ts_threads = new TSThread[Tuners];
             _received_ts = new CircularBuffer[Tuners];
@@ -319,11 +326,28 @@ namespace opentuner.MediaSources.WbSdr
                 }
             }
 
-            if (_receiver != IntPtr.Zero)
+            SpectrumSetup.ReceiverFeedFactory = null;
+
+            lock (_receiver_lock)
             {
-                IntPtr receiver = _receiver;
-                _receiver = IntPtr.Zero;
-                OtSdrNative.ots_destroy(receiver);
+                if (_receiver != IntPtr.Zero)
+                {
+                    IntPtr receiver = _receiver;
+                    _receiver = IntPtr.Zero;
+                    OtSdrNative.ots_destroy(receiver);
+                }
+            }
+        }
+
+        // The spectrum of the whole capture for the spectrum display (#334): the same samples as the tuners, no second connection to the radio.
+        // Returns the number of bins, 0 while there is none (also when the receiver is closed).
+        private int GetSpectrum(float[] db)
+        {
+            lock (_receiver_lock)
+            {
+                if (_receiver == IntPtr.Zero)
+                    return 0;
+                return OtSdrNative.ots_get_spectrum(_receiver, db, db.Length, out _);
             }
         }
 

@@ -160,6 +160,24 @@ namespace opentuner
             for (int k = 0; k < fft_size; k++)
                 lin[k] = power[(k + fft_size / 2) % fft_size] / segments + 1e-9;
 
+            AddLinear(lin);
+        }
+
+        // The spectrum of a receiver that has made the FFT itself (the WB SDR receiver, #334): dB per bin, the centre in the middle, as many
+        // bins as the FFT size. It goes the same way as an own block: despike, average over time, picture.
+        public void AddSpectrumDb(float[] db, int count)
+        {
+            if (count != fft_size)
+                throw new ArgumentException("the spectrum has " + count + " bins, the FFT size is " + fft_size);
+
+            var lin = new double[fft_size];
+            for (int k = 0; k < fft_size; k++)
+                lin[k] = Math.Max(Math.Pow(10, db[k] / 10.0), 1e-20);
+            AddLinear(lin);
+        }
+
+        private void AddLinear(double[] lin)
+        {
             if (Despike)
                 DespikeCentre(lin);
 

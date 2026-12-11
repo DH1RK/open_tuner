@@ -22,9 +22,12 @@ namespace opentuner
         public bool OverpowerExternal;
         // the source is the ADI Pluto: it has its own frequency correction, see FrequencyAt (#274)
         public bool AdiPluto;
+        // the source is the spectrum of the WB SDR receiver (#334): flank centre like the ADI Pluto, but no correction of the ADI Pluto
+        // (the calibration of the frequency is #325)
+        public bool ReceiverSpectrum;
 
-        // BATC and ADI Pluto: the frequency of a signal from its interpolated flanks, see FlankCentre (#274)
-        private bool FineCentre => !ExternalSource || AdiPluto;
+        // BATC, ADI Pluto and the WB SDR receiver: the frequency of a signal from its interpolated flanks, see FlankCentre (#274)
+        private bool FineCentre => !ExternalSource || AdiPluto || ReceiverSpectrum;
 
         // another source: nothing known of the beacon and the signals of the old one
         public void ResetSignals()

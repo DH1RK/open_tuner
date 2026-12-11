@@ -9,6 +9,11 @@ namespace opentuner
         // 1 is free: the source for a Tezuka receiver (the PlutoSky R2 source was taken out again, #220), saved settings keep their number
         public const int OtherBridge = 2;   // a bridge on another machine (e.g. a Pi), by URL
         public const int IioDevice = 3;     // an ADI Pluto (AD9361/AD9363/AD9364) read over libiio, the spectrum is calculated by OpenTuner
+        public const int Receiver = 4;      // the spectrum of the WB SDR receiver itself (#334): the same samples that the tuners use, no second connection to the radio
+
+        // set by the source that has such a spectrum (WB SDR) while it is open, null otherwise; the setup gives the smoothing
+        internal static Func<SpectrumSetup, SpectrumFeed> ReceiverFeedFactory;
+        public static bool ReceiverAvailable => ReceiverFeedFactory != null;
 
         public int Mode = Default;
         public string Url = "";             // OtherBridge
@@ -31,11 +36,11 @@ namespace opentuner
 
         // the level of the signals relative to the beacon (dBb) is shown: with the BATC server, and with the ADI Pluto unless it is switched
         // off. The other bridge does not show it (its receiver may not be linear and may not see the whole beacon).
-        public bool ShowDbb => Mode == Default || (Mode == IioDevice && IioShowDbb);
+        public bool ShowDbb => Mode == Default || (Mode == IioDevice && IioShowDbb) || Mode == Receiver;
 
         // overpower (a signal stronger than the beacon minus 0.75 dB) is evaluated with the BATC server and with the ADI Pluto: its
         // receiver is linear, sees the whole beacon and its levels agree with the BATC server within about 0.2 dB
-        public bool Overpower => Mode == Default || Mode == IioDevice;
+        public bool Overpower => Mode == Default || Mode == IioDevice || Mode == Receiver;
 
         public string Name
         {
@@ -45,6 +50,7 @@ namespace opentuner
                 {
                     case OtherBridge: return "Bridge (" + Url + ")";
                     case IioDevice: return "ADI Pluto (" + (string.IsNullOrWhiteSpace(IioUri) ? "no address" : IioUri) + ")";
+                    case Receiver: return "Receiver (WB SDR)";
                     default: return "BATC";
                 }
             }
@@ -56,6 +62,7 @@ namespace opentuner
             {
                 case OtherBridge: return new socket(Url);
                 case IioDevice: return new IioSpectrumFeed(IioUri, ViewMHz, LnbLoMHz, IioSampleRateMHz, IioBandwidthMHz, IioGainDb, IioAverageSeconds, false, IioSmoothBins, IioBlocksPerSecond);
+                case Receiver: return ReceiverFeedFactory != null ? ReceiverFeedFactory(this) : new socket();
                 default: return new socket();
             }
         }
