@@ -121,225 +121,217 @@ namespace opentuner
             string prevServiceName = "";
             string prevServiceProvider = "";
 
-            try
+            while (!_stopRequested)
             {
-                while (!_stopRequested)
+                int ts_data_count = parser_ts_data_queue.Count;
+
+                if (ts_data_count > TS_PACKET_SIZE)
                 {
-                    int ts_data_count = parser_ts_data_queue.Count;
+                    byte check = 0;
 
-                    if (ts_data_count > TS_PACKET_SIZE)
+                    if (parser_ts_data_queue.Count > 0)
                     {
-                        byte check = 0;
+                        check = parser_ts_data_queue.Peek();
 
-                        if (parser_ts_data_queue.Count > 0)
+                        if (check == TS_HEADER_SYNC)
                         {
-                            check = parser_ts_data_queue.Peek();
+                            sync_lost = false;
 
-                            if (check == TS_HEADER_SYNC)
+                            // get the complete packet
+                            byte[] ts_packet = new byte[TS_PACKET_SIZE];
+
+                            int byte_counter = 0;
+
+                            while (byte_counter < TS_PACKET_SIZE)
                             {
-                                sync_lost = false;
+                                byte data;
 
-                                // get the complete packet
-                                byte[] ts_packet = new byte[TS_PACKET_SIZE];
-
-                                int byte_counter = 0;
-
-                                while (byte_counter < TS_PACKET_SIZE)
+                                //if (parser_ts_data_queue.TryDequeue(out data))
+                                if (parser_ts_data_queue.Count > 0)
                                 {
-                                    byte data;
-
-                                    //if (parser_ts_data_queue.TryDequeue(out data))
-                                    if (parser_ts_data_queue.Count > 0)
-                                    {
-                                        data = parser_ts_data_queue.Dequeue();
-                                        ts_packet[byte_counter++] = data;
-                                    }
-
+                                    data = parser_ts_data_queue.Dequeue();
+                                    ts_packet[byte_counter++] = data;
                                 }
 
-                                //Log.Information("TS Packet Received");
+                            }
 
-                                // parse ts packet
-                                ts_packet_total_count += 1;
+                            //Log.Information("TS Packet Received");
 
-                                UInt32 ts_pid = (UInt32)((ts_packet[1] & 0x1F) << 8) | (UInt32)ts_packet[2];
+                            // parse ts packet
+                            ts_packet_total_count += 1;
 
-                                //Log.Information("TS Pid: " + ts_pid.ToString("X"));
+                            UInt32 ts_pid = (UInt32)((ts_packet[1] & 0x1F) << 8) | (UInt32)ts_packet[2];
 
-                                // TS health (issue #19)
-                                _start_diag.OnPacket(ts_packet, ts_pid);
+                            //Log.Information("TS Pid: " + ts_pid.ToString("X"));
 
-                                if ((ts_packet[1] & 0x80) != 0)
+                            // TS health (issue #19)
+                            _start_diag.OnPacket(ts_packet, ts_pid);
+
+                            if ((ts_packet[1] & 0x80) != 0)
+                            {
+                                Health.AddTransportError();
+                                _start_diag.OnTransportError();
+                            }
+
+                            if (ts_pid != TS_PID_NULL)
+                                CheckContinuity(ts_pid, ts_packet);
+
+                            if (ts_pid != TS_PID_NULL && (ts_packet[3] & 0xC0) != 0)   // transport_scrambling_control
+                            {
+                                Health.AddScrambled();
+                                _start_diag.OnScrambled();
+                            }
+
+                            Analyzer.AddPacket(ts_packet, ts_pid);   // "TS Info" tab: packets by category
+
+                            UInt32 ts_adaption_field_flag = (UInt32)(ts_packet[3] & 0x20) >> 5;
+
+                            byte ts_payload_content_offset = 4;
+                            byte ts_adaption_field_length = 0;
+
+                            if (ts_adaption_field_flag > 0)
+                            {
+                                ts_adaption_field_length = ts_packet[4];
+
+                                if (ts_adaption_field_length == 0 || ts_adaption_field_length > 183)
                                 {
-                                    Health.AddTransportError();
-                                    _start_diag.OnTransportError();
-                                }
-
-                                if (ts_pid != TS_PID_NULL)
-                                    CheckContinuity(ts_pid, ts_packet);
-
-                                if (ts_pid != TS_PID_NULL && (ts_packet[3] & 0xC0) != 0)   // transport_scrambling_control
-                                {
-                                    Health.AddScrambled();
-                                    _start_diag.OnScrambled();
-                                }
-
-                                Analyzer.AddPacket(ts_packet, ts_pid);   // "TS Info" tab: packets by category
-
-                                UInt32 ts_adaption_field_flag = (UInt32)(ts_packet[3] & 0x20) >> 5;
-
-                                byte ts_payload_content_offset = 4;
-                                byte ts_adaption_field_length = 0;
-
-                                if (ts_adaption_field_flag > 0)
-                                {
-                                    ts_adaption_field_length = ts_packet[4];
-
-                                    if (ts_adaption_field_length == 0 || ts_adaption_field_length > 183)
-                                    {
-                                        //Log.Information("Length Invalid: Packet likely Invalid");
-                                        ts_invalid_packet_count += 1;
-                                        continue;
-                                    }
-
-                                }
-
-                                ts_payload_content_offset += ts_adaption_field_length;
-
-                                if (ts_pid == TS_PID_NULL)
-                                {
-                                    //Log.Information("Null Packet");
-                                    ts_packet_null_count += 1;
+                                    //Log.Information("Length Invalid: Packet likely Invalid");
+                                    ts_invalid_packet_count += 1;
                                     continue;
                                 }
 
-                                if (ts_pid == TS_PID_SDT)   // service description table
-                                {
-                                    int ts_payload_offset = ts_payload_content_offset + 1 + ts_packet[ts_payload_content_offset];
-
-                                    try
-                                    {
-                                        if (ts_packet[ts_payload_offset] != TS_TABLE_SDT)
-                                        {
-                                            continue;
-                                        }
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Log.Warning("TS_TABLE_SDT Exception : " + ex.Message);
-                                        continue;
-                                    }
-
-                                    // damaged packet (lost bytes, issue #76): the offsets below would leave the packet
-                                    if (ts_payload_offset + 20 > TS_PACKET_SIZE)
-                                    {
-                                        continue;
-                                    }
-
-                                    UInt32 ts_payload_section_length = ((UInt32)(ts_packet[ts_payload_offset + 1] & 0x0F) << 8) | (UInt32)ts_packet[ts_payload_offset + 2];
-
-                                    if (ts_payload_section_length < 1)
-                                    {
-                                        continue;
-                                    }
-
-                                    //Log.Information("SDT Section Len: " + ts_payload_section_length);
-
-                                    Int32 ts_service_provider_name_length = ts_packet[ts_payload_offset + 19];
-
-                                    if (ts_payload_offset + 19 + ts_service_provider_name_length + 2 > TS_PACKET_SIZE)
-                                    {
-                                        continue;
-                                    }
-
-                                    string service_provider = "";
-                                    try
-                                    {
-                                        service_provider = System.Text.Encoding.ASCII.GetString(ts_packet, ts_payload_offset + 19 + 1, ts_service_provider_name_length);
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Log.Error(ex.Message);
-                                    }
-
-                                    //Log.Information(service_provider);
-
-                                    Int32 ts_service_name_length = ts_packet[ts_payload_offset + 19 + ts_service_provider_name_length + 1];
-
-                                    if (ts_payload_offset + 19 + ts_service_provider_name_length + 2 + ts_service_name_length > TS_PACKET_SIZE)
-                                    {
-                                        continue;
-                                    }
-
-                                    string service_provider_name = "";
-
-                                    try
-                                    {
-                                        service_provider_name = System.Text.Encoding.ASCII.GetString(ts_packet, ts_payload_offset + 19 + ts_service_provider_name_length + 2, ts_service_name_length);
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        Log.Error(ex.Message);
-                                    }
-
-                                    //Log.Information(service_provider);
-                                    //Log.Information(service_provider_name);
-
-                                    // temp hack to reset null counters
-                                    if (prevServiceName != service_provider_name || prevServiceProvider != service_provider)
-                                    {
-                                        ts_packet_total_count = 0;
-                                        ts_packet_null_count = 0;
-
-                                        prevServiceName = service_provider_name;
-                                        prevServiceProvider = service_provider;
-
-                                        Health.Reset();
-                                        Analyzer.ForgetServices();
-                                        Analyzer.ResetStats();
-                                    }
-
-                                    if (ts_data_callback != null)
-                                    {
-                                        TSStatus new_status = new TSStatus();
-                                        new_status.ServiceName = service_provider_name;
-                                        new_status.ServiceProvider = service_provider;
-                                        new_status.TotalTSPackets = ts_packet_total_count;
-
-                                        if (ts_packet_total_count > 0)
-                                        {
-                                            new_status.NullPacketsPerc = Convert.ToUInt32((Convert.ToDouble(ts_packet_null_count) / Convert.ToDouble(ts_packet_total_count)) * 100);
-                                        }
-
-                                        ts_data_callback(new_status);
-                                    }
-                                }
                             }
-                            else
-                            {
-                                // remove the byte and continue - counted once per stretch of lost sync, not per byte
-                                if (!sync_lost)
-                                {
-                                    sync_lost = true;
-                                    Health.AddSyncLoss();
-                                }
 
-                                check = parser_ts_data_queue.Dequeue();
-                                _start_diag.OnSkippedByte(check);
+                            ts_payload_content_offset += ts_adaption_field_length;
+
+                            if (ts_pid == TS_PID_NULL)
+                            {
+                                //Log.Information("Null Packet");
+                                ts_packet_null_count += 1;
                                 continue;
                             }
+
+                            if (ts_pid == TS_PID_SDT)   // service description table
+                            {
+                                int ts_payload_offset = ts_payload_content_offset + 1 + ts_packet[ts_payload_content_offset];
+
+                                try
+                                {
+                                    if (ts_packet[ts_payload_offset] != TS_TABLE_SDT)
+                                    {
+                                        continue;
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Warning("TS_TABLE_SDT Exception : " + ex.Message);
+                                    continue;
+                                }
+
+                                // damaged packet (lost bytes, issue #76): the offsets below would leave the packet
+                                if (ts_payload_offset + 20 > TS_PACKET_SIZE)
+                                {
+                                    continue;
+                                }
+
+                                UInt32 ts_payload_section_length = ((UInt32)(ts_packet[ts_payload_offset + 1] & 0x0F) << 8) | (UInt32)ts_packet[ts_payload_offset + 2];
+
+                                if (ts_payload_section_length < 1)
+                                {
+                                    continue;
+                                }
+
+                                //Log.Information("SDT Section Len: " + ts_payload_section_length);
+
+                                Int32 ts_service_provider_name_length = ts_packet[ts_payload_offset + 19];
+
+                                if (ts_payload_offset + 19 + ts_service_provider_name_length + 2 > TS_PACKET_SIZE)
+                                {
+                                    continue;
+                                }
+
+                                string service_provider = "";
+                                try
+                                {
+                                    service_provider = System.Text.Encoding.ASCII.GetString(ts_packet, ts_payload_offset + 19 + 1, ts_service_provider_name_length);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Error(ex.Message);
+                                }
+
+                                //Log.Information(service_provider);
+
+                                Int32 ts_service_name_length = ts_packet[ts_payload_offset + 19 + ts_service_provider_name_length + 1];
+
+                                if (ts_payload_offset + 19 + ts_service_provider_name_length + 2 + ts_service_name_length > TS_PACKET_SIZE)
+                                {
+                                    continue;
+                                }
+
+                                string service_provider_name = "";
+
+                                try
+                                {
+                                    service_provider_name = System.Text.Encoding.ASCII.GetString(ts_packet, ts_payload_offset + 19 + ts_service_provider_name_length + 2, ts_service_name_length);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.Error(ex.Message);
+                                }
+
+                                //Log.Information(service_provider);
+                                //Log.Information(service_provider_name);
+
+                                // temp hack to reset null counters
+                                if (prevServiceName != service_provider_name || prevServiceProvider != service_provider)
+                                {
+                                    ts_packet_total_count = 0;
+                                    ts_packet_null_count = 0;
+
+                                    prevServiceName = service_provider_name;
+                                    prevServiceProvider = service_provider;
+
+                                    Health.Reset();
+                                    Analyzer.ForgetServices();
+                                    Analyzer.ResetStats();
+                                }
+
+                                if (ts_data_callback != null)
+                                {
+                                    TSStatus new_status = new TSStatus();
+                                    new_status.ServiceName = service_provider_name;
+                                    new_status.ServiceProvider = service_provider;
+                                    new_status.TotalTSPackets = ts_packet_total_count;
+
+                                    if (ts_packet_total_count > 0)
+                                    {
+                                        new_status.NullPacketsPerc = Convert.ToUInt32((Convert.ToDouble(ts_packet_null_count) / Convert.ToDouble(ts_packet_total_count)) * 100);
+                                    }
+
+                                    ts_data_callback(new_status);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // remove the byte and continue - counted once per stretch of lost sync, not per byte
+                            if (!sync_lost)
+                            {
+                                sync_lost = true;
+                                Health.AddSyncLoss();
+                            }
+
+                            check = parser_ts_data_queue.Dequeue();
+                            _start_diag.OnSkippedByte(check);
+                            continue;
                         }
                     }
-                    else
-                    {
-                        Thread.Sleep(100);
-                    }
                 }
-            }
-            catch (ThreadAbortException)
-            {
-                //Log.Information("TS Parser Thread Closed");
-                Thread.ResetAbort();
+                else
+                {
+                    Thread.Sleep(100);
+                }
             }
         }
     }

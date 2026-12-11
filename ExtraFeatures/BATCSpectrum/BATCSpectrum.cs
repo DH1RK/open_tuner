@@ -109,7 +109,6 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
         Rectangle[] channels;
         IList<XElement> indexedbandplan;
         string InfoText;
-        string TX_Text;  //dh3cs
 
         List<string> blocks = new List<string>();
 
@@ -1223,8 +1222,6 @@ namespace opentuner.ExtraFeatures.BATCSpectrum
                     }
                 }
             }
-            using (var tx_font = ScaledFont("Segoe UI Semibold", 15))
-                tmp.DrawString(TX_Text, tx_font, Brushes.Red, new PointF(S(70), _spectrum.Height - S(50)));  //dh3cs
 
             //drawspectrum_signals(sigs.detect_signals(fft_data));
             sigs.detect_signals(fft_data);
