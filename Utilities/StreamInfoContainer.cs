@@ -257,6 +257,9 @@ namespace opentuner.Utilities
                 info = info + " - " + codec;
             }
             info_after_codec = " - " + last_info_data.symbol_rate.ToString();
+            // "AV1/Opus" (#312): the audio codec behind the video codec, without the colour of the video codec
+            if (!string.IsNullOrEmpty(last_info_data.audio_codec))
+                info_after_codec = (codec.Length > 0 ? "/" : " - ") + last_info_data.audio_codec + info_after_codec;
             if (last_info_data.demod_locked && !string.IsNullOrEmpty(last_info_data.modcode))
             {
                 info_after_codec = info_after_codec + " - " + last_info_data.modcode;

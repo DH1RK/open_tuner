@@ -330,9 +330,10 @@ namespace opentuner.MediaSources.Longmynd
             _tuner.UpdateValue("video_codec", MediaStatus.VideoCodecText(media_status.VideoCodec, analysis));
             _tuner.UpdateValueTextColor("video_codec", MediaStatus.VideoCodecColor(analysis.Av1Label));
             _tuner.UpdateValue("video_resolution", MediaStatus.VideoResolutionText(video_res, analysis));
-            _tuner.UpdateValue("audio_info", media_status.AudioInfoText());
+            _tuner.UpdateValue("audio_info", media_status.AudioInfoText(analysis));
 
             last_video_codec_0 = media_status.VideoCodec;
+            last_audio_codec_0 = media_status.AudioCodecText(analysis);
         }
 
 
@@ -396,6 +397,7 @@ namespace opentuner.MediaSources.Longmynd
                 data.Add("Mer", last_mer_0);
                 data.Add("SR", current_sr_0.ToString());
                 data.Add("VideoCodec", last_video_codec_0);
+                data.Add("AudioCodec", last_audio_codec_0);
                 data.Add("Frequency", ((float)(current_frequency_0 + _settings.Offset1) / 1000.0f).ToString("F", nfi));
                 data.Add("TSErrors", MinitiounerSource.TsErrorText(_testModeParser ?? _tsParser, ts_thread));
             }

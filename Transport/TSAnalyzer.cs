@@ -28,6 +28,10 @@ namespace opentuner
         // how the PMT labels an AV1 video (issue #306): 0 = no AV1, 1 = private data with the "AV01" registration descriptor
         // (as it should be), 2 = AV1 without that descriptor (private data without any descriptor, the picture data is AV1)
         public int Av1Label;
+
+        // sample rate in the ADTS header of the AAC audio (#312), 0 = no AAC seen. HE-AAC (AAC+) puts half the rate there,
+        // the decoder delivers the full one.
+        public int AacRate;
     }
 
     // One PID of the TS Info table: packets in the window and what the PAT / PMT say about it.
@@ -89,6 +93,7 @@ namespace opentuner
         private readonly bool[] _av1_candidate = new bool[TSParserThread.MAX_PID];   // private data without a descriptor, may be AV1 (parser thread only)
         private readonly bool[] _av1_unlabeled = new bool[TSParserThread.MAX_PID];   // ... and the first PES proved it (parser thread only)
         private long _av1_seen_ms;
+        private int _aac_rate;                          // TSAnalysis.AacRate, published under the lock
 
         private static uint[][] CreatePidHistory()
         {
@@ -204,6 +209,7 @@ namespace opentuner
                 result.Av1Width = _av1_width;
                 result.Av1Height = _av1_height;
                 result.Av1Label = _pub_av1_label;
+                result.AacRate = _aac_rate;
             }
 
             return result;
@@ -235,6 +241,7 @@ namespace opentuner
                         Array.Fill(_pub_stream_type, (short)-1);
                         _av1_width = _av1_height = 0;
                         _pub_av1_label = 0;
+                        _aac_rate = 0;
                     }
                     _eit_now = _eit_next = "";
                     _last_pmt_signature = "";
@@ -273,6 +280,8 @@ namespace opentuner
                 short stream_type_of_pid = _pub_stream_type[pid];
                 if (stream_type_of_pid == StreamTypeAv1 || stream_type_of_pid == StreamTypeAv1NoDescriptor)
                     ReadAv1Size(packet);
+                else if (stream_type_of_pid == 0x0F)
+                    ReadAacRate(packet);
                 else if (_av1_candidate[pid])
                     CheckAv1WithoutDescriptor(packet, (int)pid);
             }
@@ -396,7 +405,9 @@ namespace opentuner
                 signature.Append(" 0x").Append(pid.ToString("X4")).Append('=').Append(stream_type.ToString("X2"));
                 lock (_lock)
                 {
-                    short published_type = stream_type == 0x06 && IsAv1(packet, p + 5, descriptors_end) ? StreamTypeAv1 : (av1_unlabeled ? StreamTypeAv1NoDescriptor : stream_type);
+                    short published_type = stream_type == 0x06 && IsAv1(packet, p + 5, descriptors_end) ? StreamTypeAv1
+                                         : av1_unlabeled ? StreamTypeAv1NoDescriptor
+                                         : (short)AudioStreamType(stream_type, packet, p + 5, descriptors_end);
                     _pub_stream_type[pid] = published_type;
                     if (published_type == StreamTypeAv1)
                         av1_label = 1;
@@ -467,6 +478,30 @@ namespace opentuner
                 _av1_height = height;
                 _av1_seen_ms = Environment.TickCount64;
             }
+        }
+
+        private static readonly int[] AdtsRates = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
+
+        // PES header, then the first ADTS frame: its sample rate index
+        private void ReadAacRate(byte[] packet)
+        {
+            int pes = 4;
+            if ((packet[3] & 0x20) != 0)
+                pes += 1 + packet[4];
+
+            if (pes + 9 > TSParserThread.TS_PACKET_SIZE || packet[pes] != 0 || packet[pes + 1] != 0 || packet[pes + 2] != 1)
+                return;
+
+            int p = pes + 9 + packet[pes + 8];   // PES_header_data_length
+            if (p + 3 > TSParserThread.TS_PACKET_SIZE || packet[p] != 0xFF || (packet[p + 1] & 0xF6) != 0xF0)
+                return;
+
+            int index = (packet[p + 2] >> 2) & 0x0F;
+            if (index >= AdtsRates.Length)
+                return;
+
+            lock (_lock)
+                _aac_rate = AdtsRates[index];
         }
 
         private static bool IsSiPid(uint pid)
@@ -570,14 +605,64 @@ namespace opentuner
 
         private static bool IsAv1(byte[] packet, int descriptors, int descriptors_end)
         {
+            return HasRegistration(packet, descriptors, descriptors_end, "AV01");
+        }
+
+        // a registration descriptor (tag 0x05) with this four character code
+        public static bool HasRegistration(byte[] packet, int descriptors, int descriptors_end, string code)
+        {
             for (int d = descriptors; d + 2 <= descriptors_end; d += 2 + packet[d + 1])
             {
                 if (packet[d] == 0x05 && packet[d + 1] >= 4 && d + 6 <= descriptors_end &&
-                    packet[d + 2] == (byte)'A' && packet[d + 3] == (byte)'V' && packet[d + 4] == (byte)'0' && packet[d + 5] == (byte)'1')
+                    packet[d + 2] == code[0] && packet[d + 3] == code[1] && packet[d + 4] == code[2] && packet[d + 5] == code[3])
                     return true;
             }
 
             return false;
+        }
+
+        public const short StreamTypeOpus = 0x108;   // not a PMT value: private data with the "Opus" registration descriptor
+
+        // The stream type with the audio of private data (0x06) named by its descriptors (#312): Opus, AC-3, E-AC-3, DTS, AAC.
+        // Everything else keeps the stream type of the PMT.
+        public static int AudioStreamType(byte stream_type, byte[] packet, int descriptors, int descriptors_end)
+        {
+            if (stream_type != 0x06)
+                return stream_type;
+
+            if (HasRegistration(packet, descriptors, descriptors_end, "Opus"))
+                return StreamTypeOpus;
+            if (HasRegistration(packet, descriptors, descriptors_end, "AC-3"))
+                return 0x81;
+
+            for (int d = descriptors; d + 2 <= descriptors_end; d += 2 + packet[d + 1])
+            {
+                switch (packet[d])
+                {
+                    case 0x6A: return 0x81;
+                    case 0x7A: return 0x87;
+                    case 0x7B: return 0x82;   // DTS
+                    case 0x7C: return 0x0F;   // AAC
+                }
+            }
+
+            return stream_type;
+        }
+
+        // the name of an audio stream type, null if it is none
+        public static string AudioTypeName(int stream_type)
+        {
+            switch (stream_type)
+            {
+                case 0x03: case 0x04: return "MPEG audio";
+                case 0x0F: return "AAC";
+                case 0x11: return "AAC LATM";
+                case 0x81: return "AC-3";
+                case 0x82: return "DTS";
+                case 0x87: return "E-AC-3";
+                case StreamTypeOpus: return "Opus";
+                default: return null;
+            }
         }
 
         private static byte ClassOf(byte stream_type, byte[] packet, int descriptors, int descriptors_end)
@@ -588,17 +673,11 @@ namespace opentuner
                     return Video;
                 case 0x03: case 0x04: case 0x0F: case 0x11: case 0x81: case 0x87:   // MPEG audio, AAC, LATM, AC-3, E-AC-3
                     return Audio;
-                case 0x06:   // PES private data: video if it is AV1, audio if it carries an AC-3 / E-AC-3 / DTS / AAC descriptor
+                case 0x06:   // PES private data: video if it is AV1, audio if its descriptors say so
                     if (IsAv1(packet, descriptors, descriptors_end))
                         return Video;
 
-                    for (int d = descriptors; d + 2 <= descriptors_end; d += 2 + packet[d + 1])
-                    {
-                        byte tag = packet[d];
-                        if (tag == 0x6A || tag == 0x7A || tag == 0x7B || tag == 0x7C)
-                            return Audio;
-                    }
-                    return Other;
+                    return AudioStreamType(stream_type, packet, descriptors, descriptors_end) != stream_type ? Audio : Other;
                 default:
                     return Other;
             }

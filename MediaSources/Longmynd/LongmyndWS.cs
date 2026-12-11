@@ -510,7 +510,14 @@ namespace opentuner.MediaSources.Longmynd
                 var source_data = new OTSourceData();
                 source_data.video_number = 0;
                 source_data.frequency = GetFrequency(0, true);
-                source_data.symbol_rate = (int)(monitor_message.packet.rx.symbolrate / 1000);
+                // without a lock the measured rate is meaningless: the rate that was asked for
+                source_data.symbol_rate = monitor_message.packet.rx.demod_state >= 3 || requested_sr_0 == 0
+                    ? (int)(monitor_message.packet.rx.symbolrate / 1000) : (int)requested_sr_0;
+                if (monitor_message.packet.rx.demod_state < 3)
+                {
+                    last_video_codec_0 = "";
+                    last_audio_codec_0 = "";
+                }
                 source_data.mer = mer;
                 source_data.db_margin = db_margin;
                 source_data.demod_locked = monitor_message.packet.rx.demod_state >= 3;
@@ -518,6 +525,7 @@ namespace opentuner.MediaSources.Longmynd
                 source_data.service_name = source_data.demod_locked ? (monitor_message.packet.ts.service_name ?? "") : "";
                 source_data.modcode = modcod_text;
                 source_data.video_codec = last_video_codec_0;
+                source_data.audio_codec = last_audio_codec_0;
                 // the flags of the TS analysis (CC, TEI, SYNC, BUF, ENC), like with the MiniTiouner
                 opentuner.MediaSources.Minitiouner.MinitiounerSource.FillTsHealth(source_data, _testModeParser ?? _tsParser, ts_thread);
                 if (_media_player != null)
@@ -540,8 +548,7 @@ namespace opentuner.MediaSources.Longmynd
                 _tuner1_properties.UpdateValue("video_codec", "");
                 _tuner1_properties.UpdateValueTextColor("video_codec", Color.Empty);
                 _tuner1_properties.UpdateValue("video_resolution", "");
-                _tuner1_properties.UpdateValue("audio_codec", "");
-                _tuner1_properties.UpdateValue("audio_rate", "");
+                _tuner1_properties.UpdateValue("audio_info", "");
 
                 // stop recording if we lost lock
                 if (_recorder != null && _recorder.record)
