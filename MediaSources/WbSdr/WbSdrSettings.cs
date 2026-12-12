@@ -13,12 +13,17 @@ namespace opentuner.MediaSources.WbSdr
 
         public int CaptureMode = 0;                 // index into WbSdrSource.CaptureModes
         public int LiveOffsetX, LiveOffsetY;        // the WB SDR Live window against its anchor (top right of the tuner properties), changed by moving it
+        public double FreqCorrectionPpm = 0;        // correction of the radio's reference for all tuners, ppm of the tuner frequency (Special tab, #336)
         public int Gain = 28;                       // dB, -1 = automatic (the radio's slow AGC); changed live in the WB SDR Live window (#325)
         public bool UseGpu = true;                  // error correction on the graphics card
 
         // per tuner: kHz and kS, a symbol rate of 0 leaves the tuner off
         public uint[] DefaultFrequency = new uint[] { 10491500, 10491500, 10491500, 10491500 };
         public uint[] DefaultSR = new uint[] { 1500, 0, 0, 0 };
+
+        // memories M1 .. M7 of the Special tab (#336), the same for all tuners: Frequency kHz without the LNB oscillator, Offset = the LNB oscillator it was stored with
+        public opentuner.MediaSources.Minitiouner.MemorySlot[] Memory = new opentuner.MediaSources.Minitiouner.MemorySlot[MemorySlots];
+        public const int MemorySlots = 7;
 
         public uint[] DefaultVolume = new uint[] { 50, 50, 50, 50 };
         public int[] DefaultBalance = new int[] { 0, 0, 0, 0 };   // -100 left .. 0 centre .. +100 right (#257)

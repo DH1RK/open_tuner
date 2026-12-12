@@ -31,6 +31,11 @@ namespace opentuner.MediaSources.WbSdr
         private Panel _tsinfo_panel;
         private readonly TsInfoTunerView[] _tsinfo_views = new TsInfoTunerView[Tuners];
 
+        // "Special" tab (#336): frequency and symbol rate by digits, the symbol rate buttons and the memories, two tuners per page like the others
+        private Panel _special_panel;
+        private readonly Panel[] _special_pages = new Panel[Tuners / 2];
+        private readonly FrequencyTunerView[] _frequency_views = new FrequencyTunerView[Tuners];
+
         // Two tuners per page, 1 and 2 or 3 and 4, the pair of the tuner that was selected last (click on its video). The video
         // fields are in the same order, see VideoGridByColumns.
         private const int TunersPerPage = 2;
@@ -61,7 +66,15 @@ namespace opentuner.MediaSources.WbSdr
             if (_tsinfo_panel != null)
                 tabs.Add(new KeyValuePair<string, Control>("TS Info", _tsinfo_panel));
 
+            if (_special_panel != null)
+                tabs.Add(new KeyValuePair<string, Control>("Special", _special_panel));
+
             return tabs;
+        }
+
+        public override string GetSpecialTabTitle(int device)
+        {
+            return _special_panel != null ? "Special" : null;
         }
 
         public override string GetPropertiesTabTitle(int device)
@@ -79,6 +92,7 @@ namespace opentuner.MediaSources.WbSdr
                 Color tuner_color = c == device ? color : Color.Empty;
                 _tuner_properties[c]?.SetHighlight(tuner_color);
                 _tsinfo_views[c]?.SetHighlight(tuner_color);
+                _frequency_views[c]?.SetHighlight(tuner_color);
             }
         }
 
@@ -90,6 +104,8 @@ namespace opentuner.MediaSources.WbSdr
                     _property_pages[i].Visible = i == pair;
                 if (_tsinfo_pages[i] != null)
                     _tsinfo_pages[i].Visible = i == pair;
+                if (_special_pages[i] != null)
+                    _special_pages[i].Visible = i == pair;
             }
         }
 
@@ -170,6 +186,30 @@ namespace opentuner.MediaSources.WbSdr
                 _tsinfo_views[c] = new TsInfoTunerView("Tuner " + (c + 1), _tsinfo_pages[c / TunersPerPage], () => _ts_parsers[tuner]);
             }
 
+            // "Special" tab, built like the TS Info tab
+            _special_panel = new Panel();
+            _special_panel.Dock = DockStyle.Fill;
+            for (int page = 0; page < _special_pages.Length; page++)
+            {
+                _special_pages[page] = NewPairPanel();
+                _special_panel.Controls.Add(_special_pages[page]);
+            }
+            for (int c = 0; c < Tuners; c++)      // the view stacks itself by the order of creation: first tuner on top
+            {
+                int tuner = c;
+                var view = new FrequencyTunerView("Tuner " + (c + 1), _special_pages[c / 2], false, true, true, false, false);
+                view.FrequencySelected += frequency => TuneByDigits(tuner, frequency, 0);
+                view.SymbolRateSelected += rate => TuneByDigits(tuner, 0, rate);
+                view.MemoryRecall += slot => RecallMemory(tuner, slot);
+                view.MemoryStore += slot => StoreMemory(tuner, slot);
+                view.TrimChanged += (capture, correction) => SetFrequencyCorrection(correction);
+                view.SetTrim(0, _settings.FreqCorrectionPpm);
+                _frequency_views[c] = view;
+                view.SetRequestedFrequency(_settings.DefaultFrequency[c] - Math.Min(_settings.DefaultFrequency[c], _settings.LnbOffset), _settings.LnbOffset);
+                view.SetRequestedRate(_settings.DefaultSR[c]);
+            }
+            ShowMemories();
+
             // the SDR has one line here, everything else is in the live window (right click, or Source Settings): more room for the tuners
             _source_properties = new DynamicPropertyGroup("SDR", _parent);
             _source_properties.setID(99);
@@ -186,6 +226,105 @@ namespace opentuner.MediaSources.WbSdr
                 tunerControl.OnTunerChange += TunerControl_OnTunerChange;
                 _tuner_forms.Add(tunerControl);
             }
+        }
+
+        // The Special tab: frequency (kHz, without the LNB oscillator) or symbol rate (kS) typed in or picked, 0 = keep the one of the tuner
+        private void TuneByDigits(int tuner, uint frequency, uint symbol_rate)
+        {
+            uint satellite = frequency > 0 ? frequency + _settings.LnbOffset : _frequency[tuner];
+            uint rate = symbol_rate > 0 ? symbol_rate : (_symbol_rate[tuner] > 0 ? _symbol_rate[tuner] : 333);
+
+            // the same again (a click on the active rate button, Enter in an unchanged field): tuning would start the channel from scratch and lose the lock
+            if (satellite == _frequency[tuner] && rate == _symbol_rate[tuner])
+                return;
+
+            SetFrequency(tuner, satellite, rate, true);
+            RaiseTunedByUser(tuner, satellite, rate);
+        }
+
+        // The correction of the reference in ppm (all tuners share the radio): every active tuner is tuned again, the sliders of the other tuners follow
+        private void SetFrequencyCorrection(double ppm)
+        {
+            if (Math.Abs(ppm - _settings.FreqCorrectionPpm) < 0.001)
+                return;
+
+            _settings.FreqCorrectionPpm = ppm;
+            _settingsManager.SaveSettings(_settings);
+            Log.Information("WB SDR: frequency correction " + ppm.ToString("0.0", CultureInfo.InvariantCulture) + " ppm");
+
+            for (int c = 0; c < Tuners; c++)
+            {
+                _frequency_views[c]?.SetTrim(0, ppm);
+                if (_symbol_rate[c] > 0)
+                    Tune(c, _frequency[c], _symbol_rate[c]);
+            }
+        }
+
+        // what the Special tab shows of the tuner: called with every tuning (any thread)
+        private void ShowRequested(int tuner)
+        {
+            var view = _frequency_views[tuner];
+            if (view == null)
+                return;
+
+            uint lo = _frequency[tuner] > _settings.LnbOffset ? _frequency[tuner] - _settings.LnbOffset : 0;
+            view.SetRequestedFrequency(lo, _settings.LnbOffset);
+            view.SetRequestedRate(_symbol_rate[tuner]);
+        }
+
+        // ---- Memories M1 .. M7 of the Special tab ----
+        private string MemoryText(int slot)
+        {
+            var memory = _settings.Memory != null && slot >= 0 && slot < _settings.Memory.Length ? _settings.Memory[slot] : null;
+            if (memory == null || !memory.Used)
+                return "empty";
+            return ((memory.Frequency + memory.Offset) / 1000.0).ToString("0.000", CultureInfo.InvariantCulture) + " MHz, " + memory.SymbolRate + " kS";
+        }
+
+        private void ShowMemories()
+        {
+            for (int c = 0; c < Tuners; c++)
+                for (int slot = 0; slot < WbSdrSettings.MemorySlots; slot++)
+                    _frequency_views[c]?.SetMemory(slot, MemoryText(slot) != "empty", MemoryText(slot));
+        }
+
+        private void StoreMemory(int tuner, int slot)
+        {
+            if (slot < 0 || slot >= WbSdrSettings.MemorySlots || _symbol_rate[tuner] == 0)
+                return;
+
+            if (_settings.Memory == null || _settings.Memory.Length < WbSdrSettings.MemorySlots)
+            {
+                var memory = new MemorySlot[WbSdrSettings.MemorySlots];
+                if (_settings.Memory != null)
+                    Array.Copy(_settings.Memory, memory, _settings.Memory.Length);
+                _settings.Memory = memory;
+            }
+
+            _settings.Memory[slot] = new MemorySlot
+            {
+                Used = true,
+                Frequency = _frequency[tuner] - Math.Min(_frequency[tuner], _settings.LnbOffset),
+                Offset = _settings.LnbOffset,
+                SymbolRate = _symbol_rate[tuner]
+            };
+
+            Log.Information("WB SDR: memory M" + (slot + 1) + " stored from tuner " + (tuner + 1) + ": " + MemoryText(slot));
+            _settingsManager.SaveSettings(_settings);
+            ShowMemories();
+        }
+
+        // the LNB oscillator of the source is the same for all tuners: the memory is tuned by the satellite frequency it was stored with
+        private void RecallMemory(int tuner, int slot)
+        {
+            var memory = _settings.Memory != null && slot >= 0 && slot < _settings.Memory.Length ? _settings.Memory[slot] : null;
+            if (memory == null || !memory.Used)
+                return;
+
+            Log.Information("WB SDR: memory M" + (slot + 1) + " recalled to tuner " + (tuner + 1) + ": " + MemoryText(slot));
+            uint satellite = memory.Frequency + memory.Offset;
+            SetFrequency(tuner, satellite, memory.SymbolRate, true);
+            RaiseTunedByUser(tuner, satellite, memory.SymbolRate);
         }
 
         // frequency without the LNB oscillator, from the Tuner Control window
@@ -458,6 +597,17 @@ namespace opentuner.MediaSources.WbSdr
                 input_level = total.ToString("0.0") + " dB  |  " + per_mhz.ToString("0.0") + " dB/MHz";
             }
             group.UpdateValue("rf_input_level", input_level);
+
+            // the Special tab: the carrier offset, frequency found, derotator and the trace. The range is only the scale of the bar and the trace.
+            if (_frequency_views[c] != null)
+            {
+                uint rate = _symbol_rate[c];
+                int scale_hz = (int)Math.Max(10000, rate * 1000.0 * 0.02);
+                byte demod_standard = !locked ? (byte)0 : status.standard == 1 ? stv0910.DEMOD_S : stv0910.DEMOD_S2;
+                double local_khz = _frequency[c] > _settings.LnbOffset ? _frequency[c] - _settings.LnbOffset : 0;
+                _frequency_views[c].Update(demod_standard, (int)Math.Round(status.carrier_offset_hz), -scale_hz, scale_hz, (uint)Math.Max(0, status.measured_symbol_rate),
+                    _frequency[c], local_khz, status.carrier_snr_db > 6 ? (ushort)20 : (ushort)200);
+            }
             group.UpdateValue("ber", locked && status.pre_fec_ber >= 0 ? status.pre_fec_ber.ToString("0.0E+0", CultureInfo.InvariantCulture) : "-");
             group.UpdateValue("modcod", modcod);
             group.UpdateValue("service_name", service);

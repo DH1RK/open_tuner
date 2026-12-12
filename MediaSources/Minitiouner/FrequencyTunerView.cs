@@ -104,7 +104,14 @@ namespace opentuner.MediaSources.Minitiouner
 
         // capture_range = false: for a source whose derotator range cannot be changed while it runs (Longmynd takes it only at its start)
         // entry = true: frequency and symbol rate can be entered digit by digit (MiniTiouner)
-        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry)
+        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry) : this(title, parent, capture_range, entry, true, true, true)
+        {
+        }
+
+        // instruments = false: no derotator, carrier trace, tuning trim and found / offset lines, for a source without them (WB SDR, #336)
+        // pid_filter = false: no PID choice and PID memories, for a source that has no PID filter
+        // chip_lines = false: no AGC2 line and no DVB mode / FEC mode / Wide scan row, for a source without that demodulator chip
+        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry, bool instruments, bool pid_filter, bool chip_lines)
         {
             _group = new CustomGroupBox();
             _group.Dock = DockStyle.Top;
@@ -136,7 +143,8 @@ namespace opentuner.MediaSources.Minitiouner
                 adopt_rx.Click += (s, e) => AdoptReceiveFrequency();
                 buttons.Controls.Add(adopt_rx);
             }
-            _group.Controls.Add(buttons);
+            if (instruments)
+                _group.Controls.Add(buttons);
 
             // The status line (messages of Adopt CFR and Adopt RX) takes room only while it has a text: empty it is 0 px high.
             _status_label.Dock = DockStyle.Top;
@@ -150,10 +158,11 @@ namespace opentuner.MediaSources.Minitiouner
             _status_label.TextAlign = ContentAlignment.MiddleLeft;
             _group.Controls.Add(_status_label);
 
+            if (instruments)
             AddTrimRow(_correction_label, _correction_bar, -MaxCorrectionPpm * UnitsPerPpm, MaxCorrectionPpm * UnitsPerPpm, 5 * UnitsPerPpm,
                        "Reference (crystal) error of the tuner in ppm of the tuner frequency: the tuner is set that far off, so the correction in kHz grows with the frequency " +
                        "(MiniTioune: ppm calib). Mouse wheel 0.5 ppm, Ctrl 5 ppm. The displayed frequency stays the nominal one.", tips, UnitsPerPpm / 2);
-            if (capture_range)
+            if (capture_range && instruments)
             AddTrimRow(_capture_label, _capture_bar, 0, CaptureSteps.Length - 1, 1,
                        "How far on each side of the tuned frequency the derotator searches for the carrier. Automatic is 1.5 x the symbol rate - too narrow for a low symbol rate on a drifting LNB, a wide range needs longer to lock.", tips);
 
@@ -161,13 +170,15 @@ namespace opentuner.MediaSources.Minitiouner
             _symbol_rate_label.Height = 26;
             _symbol_rate_label.Text = "Measured symbol rate:  -";
             _symbol_rate_label.TextAlign = ContentAlignment.MiddleLeft;
-            _group.Controls.Add(_symbol_rate_label);
+            if (instruments)
+                _group.Controls.Add(_symbol_rate_label);
 
             _carrier_offset_label.Dock = DockStyle.Top;
             _carrier_offset_label.Height = 26;
             _carrier_offset_label.Text = "Carrier offset (CFR):  -";
             _carrier_offset_label.TextAlign = ContentAlignment.MiddleLeft;
-            _group.Controls.Add(_carrier_offset_label);
+            if (instruments)
+                _group.Controls.Add(_carrier_offset_label);
 
             _agc2_label.Dock = DockStyle.Top;
             _agc2_label.Height = 22;
@@ -175,24 +186,28 @@ namespace opentuner.MediaSources.Minitiouner
             _agc2_label.TextAlign = ContentAlignment.MiddleLeft;
             tips.SetToolTip(_agc2_label, "Gain of the demodulator's channel loop (AGC2): low (about 15 - 20) while the derotator is on a carrier, high (50 - 170) when the channel is empty. " +
                                          "It is the only measure of a signal while there is no lock.");
-            _group.Controls.Add(_agc2_label);
+            if (instruments && chip_lines)
+                _group.Controls.Add(_agc2_label);
 
             _found_label.Dock = DockStyle.Top;
             _found_label.Height = 26;
             _found_label.Text = "Freq found:  -";
             _found_label.TextAlign = ContentAlignment.MiddleLeft;
             tips.SetToolTip(_found_label, "The frequency the carrier is found at: the nominal frequency of the tuner plus the carrier offset (CFR) of the derotator. Like MiniTioune's \"Freq found\", also shown while the demodulator is still searching.");
-            _group.Controls.Add(_found_label);
+            if (instruments)
+                _group.Controls.Add(_found_label);
 
             // the values start in one column, on the height of the sliders (where the label of a slider row ends)
             foreach (var label in new[] { _symbol_rate_label, _carrier_offset_label, _agc2_label, _found_label })
                 label.ValueLeft = TrimLabelWidth;
             _trace.Dock = DockStyle.Top;
             tips.SetToolTip(_trace, "Carrier offset (CFR) over time, newest on top. Yellow = the demodulator searches, green = locked. It runs without a lock, so a signal that does not lock can still be seen.");
-            _group.Controls.Add(_trace);
+            if (instruments)
+                _group.Controls.Add(_trace);
 
             _derotator.Dock = DockStyle.Top;
-            _group.Controls.Add(_derotator);
+            if (instruments)
+                _group.Controls.Add(_derotator);
 
             // one background gradient over the derotator and the CFR trace
             _derotator.BackgroundGroup = _trace.BackgroundGroup = new Control[] { _trace, _derotator };
@@ -226,14 +241,20 @@ namespace opentuner.MediaSources.Minitiouner
             // the settings of the receiver below the rate buttons and above the derotator (added before the rates = below them)
             if (entry)
             {
-                _group.Controls.Add(BuildPidMemoryRow());
-                _pid_memory_row.SizeChanged += (s, e) => _fit_height();
-                _group.Controls.Add(BuildPidRow(rate_tips));
-                _pid_row.SizeChanged += (s, e) => _fit_height();
+                if (pid_filter)
+                {
+                    _group.Controls.Add(BuildPidMemoryRow());
+                    _pid_memory_row.SizeChanged += (s, e) => _fit_height();
+                    _group.Controls.Add(BuildPidRow(rate_tips));
+                    _pid_row.SizeChanged += (s, e) => _fit_height();
+                }
                 _group.Controls.Add(BuildMemoryRows());
                 _memory_row.SizeChanged += (s, e) => _fit_height();
-                _group.Controls.Add(BuildModeRow(rate_tips));
-                _mode_row.SizeChanged += (s, e) => _fit_height();
+                if (chip_lines)
+                {
+                    _group.Controls.Add(BuildModeRow(rate_tips));
+                    _mode_row.SizeChanged += (s, e) => _fit_height();
+                }
             }
 
             _group.Controls.Add(rates);

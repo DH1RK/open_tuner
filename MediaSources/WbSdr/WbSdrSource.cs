@@ -297,8 +297,11 @@ namespace opentuner.MediaSources.WbSdr
 
             _frequency[device] = frequency;
             _symbol_rate[device] = symbol_rate;
+            ShowRequested(device);
 
-            int result = OtSdrNative.ots_set_channel(_receiver, device, frequency * 1000.0, symbol_rate * 1000.0);
+            // the tuner is set off by the correction of the reference (ppm of the tuner frequency); the displayed frequency stays the nominal one
+            double correction_hz = _settings.FreqCorrectionPpm * ((double)frequency - _settings.LnbOffset) / 1000.0;
+            int result = OtSdrNative.ots_set_channel(_receiver, device, frequency * 1000.0 + correction_hz, symbol_rate * 1000.0);
             _refused[device] = null;
 
             if (result != OtSdrNative.Ok)
