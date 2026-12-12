@@ -1,4 +1,5 @@
 ﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -144,6 +145,12 @@ namespace opentuner.MediaSources
 
         // Whether that tuner can be stopped with StopTuner (it has a "Stop TS" button); the other sources: false.
         public virtual bool CanStopTuner(int device) { return false; }
+
+        // The button "TELE" of the tuner's Properties group (#341): MainForm shows or hides the station's text and tells the
+        // source the state for the colour of the button.
+        public event Action<int> StationTextButtonPressed;
+        protected void RaiseStationTextButton(int device) { StationTextButtonPressed?.Invoke(device); }
+        public virtual void SetStationTextState(int device, TeleState state) { }
         public abstract int GetVideoSourceCount();
         public abstract CircularBuffer GetVideoDataQueue(int device);
         public abstract void RegisterTSConsumer(int device, CircularBuffer ts_buffer_queue);

@@ -61,6 +61,26 @@ namespace opentuner
         }
 
         private int _active_changes;
+
+        // A face in a colour of its own while the button is not blue ("TELE": orange = there is a text); Color.Empty = dark.
+        private Color _face_color = Color.Empty;
+
+        [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public Color FaceColor
+        {
+            get { return _face_color; }
+            set
+            {
+                if (_face_color == value)
+                    return;
+                _face_color = value;
+                Invalidate();
+            }
+        }
+
+        // false: no frame around the text after a click
+        [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool FocusFrame { get; set; } = true;
         private Timer _flash_timer;
 
         // Blue for a moment, for an action that is over at once and has no state of its own (a burst, a snapshot).
@@ -217,14 +237,14 @@ namespace opentuner
         }
 
         // The face of a button (dark glossy, or blue when active) in `bounds`; also used for the tabs of the TabRowStrip.
-        public static void DrawFace(Graphics g, RectangleF bounds, bool active, bool enabled, int delta)
+        public static void DrawFace(Graphics g, RectangleF bounds, bool active, bool enabled, int delta, Color face = default(Color))
         {
             using (GraphicsPath path = RoundedRectangle(bounds, 3f))
             {
                 // one face with a gradient (blue: light at the top, dark at the bottom; dark button: grey the same way) and a
                 // light spot at the top
-                Color top_color = active ? OnTopA : OffTop;
-                Color bottom_color = active ? OnBottomB : OffBottom;
+                Color top_color = active ? OnTopA : face.IsEmpty ? OffTop : face;
+                Color bottom_color = active ? OnBottomB : face.IsEmpty ? OffBottom : Shade(face, -30);
                 using (var back = new LinearGradientBrush(new RectangleF(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height + 2), Shade(top_color, delta), Shade(bottom_color, delta / 2), LinearGradientMode.Vertical))
                     g.FillPath(back, path);
 
@@ -261,9 +281,9 @@ namespace opentuner
             bool active = IsActive;
             int delta = !Enabled ? -10 : _pressed ? (active ? 0 : -25) : _hover ? 14 : 0;
 
-            DrawFace(g, bounds, active, Enabled, delta);
+            DrawFace(g, bounds, active, Enabled, delta, _face_color);
 
-            if (Focused && ShowFocusCues)
+            if (FocusFrame && Focused && ShowFocusCues)
             {
                 using (var focus = new Pen(Color.FromArgb(200, 255, 255, 255)) { DashStyle = DashStyle.Dot })
                     g.DrawRectangle(focus, 3, 3, Width - 7, Height - 7);

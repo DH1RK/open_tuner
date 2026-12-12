@@ -486,6 +486,9 @@ namespace opentuner.MediaSources.Minitiouner
 
             switch (function)
             {
+                case 5: // TELE: the station's text (#341)
+                    RaiseStationTextButton(tuner);
+                    break;
                 case 0: // mute
                     if (tuner == 0)
                     {
@@ -671,6 +674,7 @@ namespace opentuner.MediaSources.Minitiouner
             if (parser != null)
             {
                 TSHealthCounts h = parser.Health.Get();
+                data.guide = parser.Guide;
                 data.ts_cc_errors = h.Continuity;
                 data.ts_tei_errors = h.Transport;
                 data.ts_sync_losses = h.Sync;
@@ -1522,6 +1526,14 @@ namespace opentuner.MediaSources.Minitiouner
                 case 0: _tuner1_properties?.UpdateValue("volume_slider_" + (device + 1).ToString(), new_volume.ToString()); break;
                 case 1: _tuner2_properties?.UpdateValue("volume_slider_" + (device + 1).ToString(), new_volume.ToString()); break;
             }
+        }
+
+        public override void SetStationTextState(int device, opentuner.Utilities.TeleState state)
+        {
+            if (device == 0)
+                _tuner1_properties?.UpdateTeleButton("media_controls_1", state);
+            else if (device == 1)
+                _tuner2_properties?.UpdateTeleButton("media_controls_2", state);
         }
 
         // Audio balance of that tuner (#257): the slider in the Properties follows and sets the player and the setting.

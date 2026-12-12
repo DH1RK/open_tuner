@@ -294,6 +294,18 @@ namespace opentuner.Utilities
             }
         }
 
+        public void UpdateTeleButton(string Key, TeleState state)
+        {
+            for (int c = 0; c < _items.Count; c++)
+            {
+                if (_items[c].Key == Key)
+                {
+                    (_items[c] as DynamicPropertyMediaControls)?.SetTele(state);
+                    break;
+                }
+            }
+        }
+
         public void UpdateRecordButtonColor(string Key, Color Col)
         {
             // this can probably be done more efficient, but will do for now

@@ -165,7 +165,7 @@ namespace opentuner.MediaSources.WinterHill
                 }
             }
 
-            // "TS Info" tab: one group per receiver, in the order of the receivers (the groups dock at the top, so the last one is added first)
+            // "TS Info" tab: one group per receiver, in the order of the receivers (the view stacks itself by the order of creation)
             _tsinfo_panel = new Panel();
             _tsinfo_panel.Dock = DockStyle.Fill;
             for (int page = 0; page < (ts_devices > ReceiversPerPage ? 2 : 1); page++)
@@ -173,7 +173,7 @@ namespace opentuner.MediaSources.WinterHill
                 _tsinfo_pages[page] = NewPairPanel();
                 _tsinfo_panel.Controls.Add(_tsinfo_pages[page]);
             }
-            for (int c = ts_devices - 1; c >= 0; c--)
+            for (int c = 0; c < ts_devices; c++)
             {
                 int receiver = c;
                 _tsinfo_views[c] = new TsInfoTunerView("Tuner " + (c + 1).ToString(), _tsinfo_pages[c / ReceiversPerPage], () => _ts_parsers[receiver]);
@@ -470,6 +470,9 @@ namespace opentuner.MediaSources.WinterHill
         {
             switch (function)
             {
+                case 5: // TELE: the station's text (#341)
+                    RaiseStationTextButton(tuner);
+                    break;
                 case 0: // mute
                     if (!muted[tuner])
                     {
@@ -826,6 +829,7 @@ namespace opentuner.MediaSources.WinterHill
                     source_data.video_codec = last_video_codec[c];
                     source_data.audio_codec = last_audio_codec[c];
                     source_data.video_codec_label = _ts_parsers[c] != null ? _ts_parsers[c].Analyzer.Av1Label : 0;
+                    source_data.guide = _ts_parsers[c]?.Guide;
 
                     if (_media_player.Count() > c)
                     {
@@ -929,6 +933,12 @@ namespace opentuner.MediaSources.WinterHill
                 return;
 
             _tuner_properties[device].UpdateValue("volume_slider_" + device.ToString(), new_volume.ToString());
+        }
+
+        public override void SetStationTextState(int device, opentuner.Utilities.TeleState state)
+        {
+            if (device >= 0 && device < _tuner_properties.Length)
+                _tuner_properties[device]?.UpdateTeleButton("media_controls_" + device.ToString(), state);
         }
 
         // Audio balance of that tuner (#257): the slider in the Properties follows and sets the player and the setting.

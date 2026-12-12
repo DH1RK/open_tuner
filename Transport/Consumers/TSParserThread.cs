@@ -42,6 +42,10 @@ namespace opentuner
         // Test diagnostics of the first seconds of every TS start (branch h265-start-diagnostics)
         private readonly TsStartDiag _start_diag;
 
+        // The text the station sends with its programme guide (#341), null without one.
+        private readonly EitReader _guide = new EitReader();
+        public GuideText Guide { get { return _guide.Current; } }
+
         // Last continuity counter seen per PID, -1 = none yet.
         private readonly sbyte[] _last_cc = CreateLastCc();
 
@@ -211,6 +215,9 @@ namespace opentuner
                                 continue;
                             }
 
+                            if (ts_pid == EitReader.PID)
+                                _guide.AddPacket(ts_packet);
+
                             if (ts_pid == TS_PID_SDT)   // service description table
                             {
                                 int ts_payload_offset = ts_payload_content_offset + 1 + ts_packet[ts_payload_content_offset];
@@ -293,6 +300,7 @@ namespace opentuner
                                     prevServiceProvider = service_provider;
 
                                     Health.Reset();
+                                    _guide.Reset();
                                     Analyzer.ForgetServices();
                                     Analyzer.ResetStats();
                                 }

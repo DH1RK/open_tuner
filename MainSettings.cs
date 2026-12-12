@@ -48,6 +48,12 @@ namespace opentuner
         public int default_source = 0;
         public bool mute_at_startup = true;
 
+        // The station's text over its video (#341): show a new text at once, hide it again after this time (0 = it stays),
+        // and the size of the letters
+        public bool station_text_auto = false;
+        public int station_text_seconds = 10;
+        public int station_text_font = 11;
+
         // set by the command line option --autoconnect for this start only
         public bool auto_connect = false;
 
