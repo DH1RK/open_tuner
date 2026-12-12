@@ -88,6 +88,9 @@ namespace opentuner
             txtVideoPath.Text = _settings.media_video_path;
 
             checkBoxMuted.Checked = _settings.mute_at_startup;
+            checkStationText.Checked = _settings.station_text_auto;
+            txtStationTextSeconds.Text = _settings.station_text_seconds.ToString();
+            txtStationTextFont.Text = _settings.station_text_font.ToString();
             checkBoxShowConsole.Checked = _settings.show_console_window;
 
             txtFfmpegPath.Text = _settings.ffmpeg_path;
@@ -99,6 +102,9 @@ namespace opentuner
         private FlexCheckBox checkLockWindow;
         private FlexCheckBox checkStreamDeck;
         private TextBox txtStreamDeckPort;
+        private FlexCheckBox checkStationText;
+        private TextBox txtStationTextSeconds;
+        private TextBox txtStationTextFont;
 
         // "Main Settings": everything about how OpenTuner starts and what it keeps, in one frame at the top (the frame "Media
         // Source" with the default source and the frame "Open Tuner Settings" are merged into it).
@@ -106,7 +112,7 @@ namespace opentuner
         {
             groupBox2.Text = "Main Settings (Mute, Console: after restart; a command line option wins over these)";
             groupBox2.Location = new Point(16, 15);
-            groupBox2.Size = new Size(892, 148);
+            groupBox2.Size = new Size(892, 184);
 
             label18.Text = "Default source:";
             label18.Location = new Point(24, 40);
@@ -132,7 +138,26 @@ namespace opentuner
             groupBox2.Controls.Add(checkStreamDeck);
             groupBox2.Controls.Add(txtStreamDeckPort);
 
+            checkStationText = new FlexCheckBox { Text = "Show station text (TELE) at once", AutoSize = true, Location = new Point(24, 146) };
+            txtStationTextSeconds = new TextBox { Location = new Point(475, 144), Width = 50, MaxLength = 4 };
+            txtStationTextFont = new TextBox { Location = new Point(775, 144), Width = 40, MaxLength = 2 };
+            groupBox2.Controls.Add(checkStationText);
+            groupBox2.Controls.Add(new Label { Text = "hide after (s, 0 = stays):", AutoSize = true, Location = new Point(316, 147) });
+            groupBox2.Controls.Add(txtStationTextSeconds);
+            groupBox2.Controls.Add(new Label { Text = "text size (8 to 24):", AutoSize = true, Location = new Point(636, 147) });
+            groupBox2.Controls.Add(txtStationTextFont);
+
+            // these fields are added after DarkTheme.ApplyDialog, so they get the dark style here
+            foreach (TextBox box in new[] { txtStreamDeckPort, txtStationTextSeconds, txtStationTextFont })
+            {
+                box.BackColor = DarkTheme.Input;
+                box.ForeColor = Color.White;
+                box.BorderStyle = BorderStyle.FixedSingle;
+            }
+
             var tips = new ToolTip { AutoPopDelay = 30000 };
+            tips.SetToolTip(checkStationText, "A station can send a text with its picture (programme guide). Ticked: a new text appears over the video on its own. " +
+                                              "Else it waits for a click on TELE or the key T.");
             tips.SetToolTip(checkStreamDeck, "Switches on a server on 127.0.0.1 (this PC only) for the OpenTuner plugin of the Stream Deck software. " +
                                              "Read at the start of OpenTuner. If the port is used by another program the server does not start (see the log).");
             tips.SetToolTip(checkConnectAtStart, "Connects the selected source right after the start (command line: --autoconnect).");
@@ -250,6 +275,11 @@ namespace opentuner
                 _settings.streamdeck_port = streamdeck_port;
 
             _settings.mute_at_startup = checkBoxMuted.Checked;
+            _settings.station_text_auto = checkStationText.Checked;
+            if (int.TryParse(txtStationTextSeconds.Text, out int text_seconds) && text_seconds >= 0)
+                _settings.station_text_seconds = text_seconds;
+            if (int.TryParse(txtStationTextFont.Text, out int text_font) && text_font >= 8 && text_font <= 24)
+                _settings.station_text_font = text_font;
             // Takes effect on the next app start - AllocConsole() runs before Serilog is
             // configured in Program.cs, well before this dialog can even be shown.
             _settings.show_console_window = checkBoxShowConsole.Checked;

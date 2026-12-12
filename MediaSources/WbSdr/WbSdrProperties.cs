@@ -185,7 +185,7 @@ namespace opentuner.MediaSources.WbSdr
                 group.UpdateMuteButtonColor("media_controls_" + c, muted ? Color.PaleVioletRed : Color.Transparent);
             }
 
-            // "TS Info" tab: the groups dock at the top, so the last one is added first
+            // "TS Info" tab: the view stacks itself by the order of creation: first tuner on top
             _tsinfo_panel = new Panel();
             _tsinfo_panel.Dock = DockStyle.Fill;
             for (int page = 0; page < _tsinfo_pages.Length; page++)
@@ -193,7 +193,7 @@ namespace opentuner.MediaSources.WbSdr
                 _tsinfo_pages[page] = NewPairPanel();
                 _tsinfo_panel.Controls.Add(_tsinfo_pages[page]);
             }
-            for (int c = Tuners - 1; c >= 0; c--)
+            for (int c = 0; c < Tuners; c++)
             {
                 int tuner = c;
                 _tsinfo_views[c] = new TsInfoTunerView("Tuner " + (c + 1), _tsinfo_pages[c / TunersPerPage], () => _ts_parsers[tuner]);
@@ -904,6 +904,7 @@ namespace opentuner.MediaSources.WbSdr
             source_data.video_codec = _last_video_codec[c];
             source_data.audio_codec = _last_audio_codec[c];
             source_data.video_codec_label = _ts_parsers[c] != null ? _ts_parsers[c].Analyzer.Av1Label : 0;
+            source_data.guide = _ts_parsers[c]?.Guide;
 
             if (_media_player[c] != null)
             {
@@ -1020,6 +1021,9 @@ namespace opentuner.MediaSources.WbSdr
 
             switch (function)
             {
+                case 5: // TELE: the station's text (#341)
+                    RaiseStationTextButton(tuner);
+                    break;
                 case 0: // mute
                     if (_media_player[tuner] == null)
                         return;
@@ -1164,6 +1168,12 @@ namespace opentuner.MediaSources.WbSdr
         public override bool SupportsBalance(int device)
         {
             return HasPlayer(device) && _media_player[device].SupportsBalance;
+        }
+
+        public override void SetStationTextState(int device, opentuner.Utilities.TeleState state)
+        {
+            if (device >= 0 && device < Tuners)
+                _tuner_properties[device]?.UpdateTeleButton("media_controls_" + device, state);
         }
 
         // Audio balance (#257): the slider in the Properties follows and sets the player and the setting.

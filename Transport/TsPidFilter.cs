@@ -201,7 +201,7 @@ namespace opentuner
         }
 
         // CRC-32 of the MPEG-2 sections: polynomial 0x04C11DB7, start value 0xFFFFFFFF, not reflected, no final inversion
-        private static uint Crc32(byte[] data, int offset, int length)
+        internal static uint Crc32(byte[] data, int offset, int length)
         {
             uint crc = 0xFFFFFFFF;
             for (int i = offset; i < offset + length; i++)

@@ -69,6 +69,8 @@ namespace opentuner
 
         List<VolumeInfoContainer> volume_display = new List<VolumeInfoContainer>();
         List<StreamInfoContainer> info_display = new List<StreamInfoContainer>();
+        // the station's text over each video (#341), same index as info_display
+        private readonly List<StationTextOverlay> _text_overlays = new List<StationTextOverlay>();
 
         private bool source_connected = false;
 
@@ -526,6 +528,7 @@ namespace opentuner
                 DiagnosticsHelper.Measure("Connect: tabs, update (repaint)", () => tabControl1.Update());
             });
             videoSource.OnSourceData += VideoSource_OnSourceData;
+            videoSource.StationTextButtonPressed += ToggleStationText;
 
             return true;
         }
@@ -1159,6 +1162,7 @@ namespace opentuner
 
             VolumeInfoContainer video_volume_display = null;
             StreamInfoContainer video_info_display = null;
+            Control video_control = null;
 
             video_volume_display = new VolumeInfoContainer();
             video_volume_display.Tag = nr;
@@ -1178,6 +1182,7 @@ namespace opentuner
                     vlc_video_player.MouseWheel += video_player_MouseWheel;
                     vlc_video_player.MouseDoubleClick += video_player_MouseDoubleClick;
                     vlc_video_player.Tag = nr;
+                    video_control = vlc_video_player;
 
 
                     if (seperate_window)
@@ -1204,6 +1209,7 @@ namespace opentuner
                     ffmpeg_video_player.MouseDoubleClick += video_player_MouseDoubleClick;
                     ffmpeg_video_player.ToggleFullScreenOnDoubleClick = false; // own full screen handling, see issue #22
                     ffmpeg_video_player.Tag = nr;
+                    video_control = ffmpeg_video_player;
 
 
                     if (seperate_window)
@@ -1229,6 +1235,7 @@ namespace opentuner
                     mpv_video_player.MouseWheel += video_player_MouseWheel;
                     mpv_video_player.MouseDoubleClick += video_player_MouseDoubleClick;
                     mpv_video_player.Tag = nr;
+                    video_control = mpv_video_player;
 
 
 
@@ -1280,6 +1287,21 @@ namespace opentuner
             while (_video_parts.Count <= nr)
                 _video_parts.Add(null);
             _video_parts[nr] = seperate_window ? null : video_panels[nr].Controls.Cast<Control>().ToArray();
+
+            // after the parts were taken: the text is not one of them, it follows the video on its own
+            StationTextOverlay text_overlay = video_control != null ? new StationTextOverlay(video_control, _settings) : null;
+            _text_overlays.Add(text_overlay);
+            if (text_overlay != null && video_info_display != null)
+            {
+                StreamInfoContainer info_line = video_info_display;
+                info_line.DataUpdated += (data) =>
+                {
+                    text_overlay.UpdateData(data);
+                    ShowTeleState((int)info_line.Tag);
+                };
+                int text_nr = nr;
+                text_overlay.StateChanged += () => ShowTeleState(text_nr);
+            }
 
             return player;
         }
@@ -1463,7 +1485,13 @@ namespace opentuner
                     menu.Items.Add(stop_item);
                 }
 
-                if (udp_streaming.HasValue || recording.HasValue || can_stop)
+                // ... and the text the station sends, if it sends one
+                StationTextOverlay station_text = video_nr < _text_overlays.Count ? _text_overlays[video_nr] : null;
+                bool has_text = station_text != null && station_text.HasText;
+                if (has_text)
+                    menu.Items.Add(new ToolStripMenuItem("Show station text", null, (s, ev) => ToggleStationText(video_nr)) { ShortcutKeyDisplayString = "T", Checked = station_text.Wanted });
+
+                if (udp_streaming.HasValue || recording.HasValue || can_stop || has_text)
                     menu.Items.Add(new ToolStripSeparator());
 
                 if (tab_pages.Count > 0)
@@ -1597,6 +1625,9 @@ namespace opentuner
                 case InfoLineItem.Mute:
                     VideoKey(Keys.M, video_nr);
                     break;
+                case InfoLineItem.Text:
+                    ToggleStationText(video_nr);
+                    break;
                 case InfoLineItem.Udp:
                     if (videoSource != null && videoSource.IsUdpStreaming(video_nr) == true)
                         ToggleUdpStream(video_nr);
@@ -1606,6 +1637,34 @@ namespace opentuner
                         ToggleRecording(video_nr);
                     break;
             }
+        }
+
+        // The field "TELE" of the info line, the key T and the menu of the video: the station's text over the video on / off (#341)
+        private void ToggleStationText(int video_nr)
+        {
+            if (video_nr < 0 || video_nr >= _text_overlays.Count || _text_overlays[video_nr] == null)
+                return;
+
+            StationTextOverlay overlay = _text_overlays[video_nr];
+            if (!overlay.HasText && !overlay.Wanted)
+                return;   // nothing to show
+
+            overlay.Wanted = !overlay.Wanted;
+            ShowTeleState(video_nr);
+
+            Log.Information("Station text of video " + video_nr.ToString() + ": " + (overlay.Wanted ? "on" : "off"));
+        }
+
+        // the colour of TELE: info line and button of the Properties
+        private void ShowTeleState(int video_nr)
+        {
+            if (video_nr < 0 || video_nr >= _text_overlays.Count || _text_overlays[video_nr] == null)
+                return;
+
+            TeleState state = _text_overlays[video_nr].State;
+            if (video_nr < info_display.Count && info_display[video_nr] != null)
+                info_display[video_nr].Tele = state;
+            videoSource?.SetStationTextState(video_nr, state);
         }
 
         // The "Stop TS" button of the tuner's Properties group, for the right click menu of the video and the S key: stops the
@@ -1620,13 +1679,13 @@ namespace opentuner
         }
 
         // The keys of a video: U = UDP stream, Shift+U = steady stream, Shift+R = recording, M = mute, S = stop decoder (same as the buttons of the Properties group),
-        // L / C / R = audio left / centre / right (#257, the balance of this tuner).
+        // L / C / R = audio left / centre / right (#257, the balance of this tuner), T = the station's text on / off (#341).
         private static bool IsVideoKey(Keys key)
         {
             switch (key)
             {
                 case Keys.U: case Keys.U | Keys.Shift: case Keys.R | Keys.Shift: case Keys.M: case Keys.S:
-                case Keys.L: case Keys.C: case Keys.R:
+                case Keys.L: case Keys.C: case Keys.R: case Keys.T:
                     return true;
             }
 
@@ -1641,6 +1700,7 @@ namespace opentuner
                 case Keys.U | Keys.Shift: ToggleSteadyStream(video_nr); break;
                 case Keys.R | Keys.Shift: ToggleRecording(video_nr); break;
                 case Keys.S: StopDecoder(video_nr); break;
+                case Keys.T: ToggleStationText(video_nr); break;
                 case Keys.L: SetVideoBalance(video_nr, AudioBalance.Left); break;
                 case Keys.C: SetVideoBalance(video_nr, AudioBalance.Centre); break;
                 case Keys.R: SetVideoBalance(video_nr, AudioBalance.Right); break;

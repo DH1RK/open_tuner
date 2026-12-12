@@ -23,6 +23,9 @@
         public bool fec_manual = false;        // the FEC mode of the tuner is Manual: the red "M" of the info line (does not fit every stream)
 
         // TS errors over the last few seconds (issue #19), see TSHealth
+        // title and text of the station's programme guide (#341), null without one
+        public GuideText guide = null;
+
         public uint ts_cc_errors = 0;
         public uint ts_tei_errors = 0;
         public uint ts_sync_losses = 0;

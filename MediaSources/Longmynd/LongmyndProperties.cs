@@ -218,6 +218,9 @@ namespace opentuner.MediaSources.Longmynd
         {
             switch (function)
             {
+                case 5: // TELE: the station's text (#341)
+                    RaiseStationTextButton(0);
+                    break;
                 case 0: // mute
                     if (!muted)
                     {
@@ -537,6 +540,12 @@ namespace opentuner.MediaSources.Longmynd
                 return null;
 
             return _recorder.record;
+        }
+
+        public override void SetStationTextState(int device, opentuner.Utilities.TeleState state)
+        {
+            if (device == 0)
+                _tuner1_properties?.UpdateTeleButton("media_controls_1", state);
         }
 
         // Audio balance of that tuner (#257): the slider in the Properties follows and sets the player and the setting.

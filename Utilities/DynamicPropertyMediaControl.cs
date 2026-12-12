@@ -9,7 +9,7 @@ namespace opentuner.Utilities
         private delegate void UpdateLabelDelegate(Label Lbl, Object obj);
         private delegate void UpdateLabelColorDelegate(Label Lbl, Color Col);
 
-        public delegate void ButtonPressedCallback(string key, int function); // 0 = mute, 1 snapshot, 2 = record, 3 = UDP stream, 4 = stop TS
+        public delegate void ButtonPressedCallback(string key, int function); // 0 = mute, 1 snapshot, 2 = record, 3 = UDP stream, 4 = stop TS, 5 = station text
 
         protected GroupBox _parent;
         protected string _key;
@@ -22,12 +22,13 @@ namespace opentuner.Utilities
         ToolTip _toolTip = new ToolTip { ShowAlways = true };
 
         private FlexButton _MuteButton;
+        private FlexButton _TeleButton;
         private FlexButton _SnapshotButton;
         private FlexButton _UDPStreamButton;
         private FlexButton _RecordButton;
         private FlexButton _StopTSButton;
 
-        private readonly int buttonWidth = 56;
+        private readonly int buttonWidth = 48;
         private readonly int buttonHeight = 26;
         private readonly int button_gap = 2;
         private readonly int left_margin = -10;
@@ -114,10 +115,14 @@ namespace opentuner.Utilities
 
             int top = _parent.Controls[_parent.Controls.Count - 1].Top + _parent.Controls[_parent.Controls.Count - 1].Height + top_margin;
 
-            // Order left to right: Mute, Snap, UDP, Record, Stop TS - slotFromRight counts from the
+            // Order left to right: Mute, TELE, Snap, UDP, Record, Stop TS - slotFromRight counts from the
             // right-aligned edge, 0 = rightmost (Stop TS).
-            _MuteButton = MakeButton("Mute", "Mute TS audio (key M with the mouse over the video)", 4, top);
+            _MuteButton = MakeButton("Mute", "Mute TS audio (key M with the mouse over the video)", 5, top);
             _MuteButton.Click += _MuteButton_Click;
+
+            // grey = the station sends no text, orange = it does, blue = the text is shown (#341)
+            _TeleButton = MakeButton("TELE", "Station text over the video (key T with the mouse over the video)", 4, top);
+            _TeleButton.Click += (s, e) => _buttonPressedCallback?.Invoke(_key, 5);
 
             // Snap/Record tooltips get the actual save path appended once it is known - see
             // SetSnapshotTooltip/SetRecordTooltip (called once ConfigureMediaPath/ConfigureTSRecorders run).
@@ -137,6 +142,7 @@ namespace opentuner.Utilities
             }
 
             _parent.Controls.Add(_MuteButton);
+            _parent.Controls.Add(_TeleButton);
             _parent.Controls.Add(_SnapshotButton);
             _parent.Controls.Add(_RecordButton);
             _parent.Controls.Add(_UDPStreamButton);
@@ -153,7 +159,8 @@ namespace opentuner.Utilities
                 Height = buttonHeight,
                 Width = buttonWidth,
                 Top = top,
-                Left = ButtonLeft(slotFromRight)
+                Left = ButtonLeft(slotFromRight),
+                FocusFrame = false
             };
             _toolTip.SetToolTip(button, tooltip);
             return button;
@@ -228,7 +235,8 @@ namespace opentuner.Utilities
 
         protected virtual void _parent_Resize(object sender, EventArgs e)
         {
-            _MuteButton.Left = ButtonLeft(4);
+            _MuteButton.Left = ButtonLeft(5);
+            _TeleButton.Left = ButtonLeft(4);
             _SnapshotButton.Left = ButtonLeft(3);
             _UDPStreamButton.Left = ButtonLeft(2);
             _RecordButton.Left = ButtonLeft(1);
@@ -244,6 +252,12 @@ namespace opentuner.Utilities
         public override void UpdateMuteButtonColor(Color Col)
         {
             _MuteButton.BackColor = Col;
+        }
+
+        public void SetTele(TeleState state)
+        {
+            _TeleButton.Active = state == TeleState.Shown;
+            _TeleButton.FaceColor = state == TeleState.Available ? Color.Orange : Color.Empty;   // as the Service Name
         }
 
         public override void UpdateRecordButtonColor(Color Col)
