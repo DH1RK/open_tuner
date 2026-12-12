@@ -14,7 +14,7 @@ namespace opentuner.MediaSources.WbSdr
     // PlutoSDR compatible radio. The DLL and the libraries it needs are in the otsdr\ folder next to the program.
     internal static class OtSdrNative
     {
-        public const int ApiVersion = 2;
+        public const int ApiVersion = 3;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -78,6 +78,8 @@ namespace opentuner.MediaSources.WbSdr
             public byte[] service;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 64)]
             public byte[] provider;
+            public float pre_fec_ber;       // before the error correction (an estimate), -1: not known
+            public float level_dbfs;        // power of the channel in dB below full scale of the converter, -200: none yet
         }
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

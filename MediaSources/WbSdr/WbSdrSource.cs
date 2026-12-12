@@ -47,6 +47,7 @@ namespace opentuner.MediaSources.WbSdr
 
         private TSThread[] _ts_threads;
         private readonly TSParserThread[] _ts_parsers = new TSParserThread[Tuners];     // for the TS Info tab
+        private readonly int[] _null_percent = new int[Tuners];                        // share of null packets in the TS in percent, from the parser (#336)
         private CircularBuffer[] _received_ts;      // from the library to the TS thread
         private CircularBuffer[] _player_ts;        // from the TS thread to the media player
         private Thread[] _reader_threads;
@@ -176,7 +177,11 @@ namespace opentuner.MediaSources.WbSdr
                 new Thread(_ts_threads[c].worker_thread) { IsBackground = true }.Start();
 
                 // TS parser for the TS Info tab (the service name itself comes from the receiver library)
-                _ts_parsers[c] = new TSParserThread(ts_status => _tsinfo_views[tuner]?.SetService(ts_status.ServiceName, ts_status.ServiceProvider));
+                _ts_parsers[c] = new TSParserThread(ts_status =>
+                {
+                    _tsinfo_views[tuner]?.SetService(ts_status.ServiceName, ts_status.ServiceProvider);
+                    _null_percent[tuner] = (int)ts_status.NullPacketsPerc;
+                });
                 _ts_threads[c].RegisterTSConsumer(_ts_parsers[c].parser_ts_data_queue);
                 new Thread(_ts_parsers[c].worker_thread) { IsBackground = true }.Start();
             }

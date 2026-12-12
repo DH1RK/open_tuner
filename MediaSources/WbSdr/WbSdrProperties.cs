@@ -124,15 +124,19 @@ namespace opentuner.MediaSources.WbSdr
                 group.AddItem("demodstate", "Demod State", Color.PaleVioletRed);
                 group.AddItem("mer", "MER");
                 group.AddItem("cn_needed", "C/N needed");
+                group.AddItem("rf_input_level", "RF Input Level");
                 group.AddItem("frequency", "Requested Freq", _contextMenu);
                 group.AddItem("carrier_offset", "Carrier Offset");
                 group.AddItem("symbol_rate", "Symbol Rate", _contextMenu);
+                group.AddItem("measured_sr", "Measured SR");
                 group.AddItem("modcod", "Modcod");
+                group.AddItem("ber", "BER");
                 group.AddItem("service_name", "Service Name");
                 group.SetValueBold("service_name");
                 group.SetValueTextColor("service_name", Color.Orange);
                 group.AddItem("service_name_provider", "Service Name Provider");
                 group.AddItem("bitrate", "TS Bitrate");
+                group.AddItem("null_packets", "Null Packets");
                 group.AddItem("errors", "TS Errors");
                 group.AddItem("video_codec", "Video Codec");
                 group.AddItem("video_resolution", "Video Resolution");
@@ -309,6 +313,7 @@ namespace opentuner.MediaSources.WbSdr
                     level += " - low, raise the gain";
             }
             Color level_color = overload ? Color.PaleVioletRed : high ? Color.Orange : low ? Color.Khaki : Color.PaleGreen;
+            _radio_gain = radio.gain_db;
             string gain = radio.gain_db > -999 ? radio.gain_db.ToString("0") + " dB" : "-";
             string capture = (radio.sample_rate / 1e6).ToString("0.#") + " MS/s, " + radio.sample_bits + " bit";
 
@@ -346,6 +351,7 @@ namespace opentuner.MediaSources.WbSdr
 
         private readonly bool[] _mer_locked = new bool[Tuners];     // for the trace of the live window (#325)
         private readonly double[] _mer_now = new double[Tuners];
+        private double _radio_gain = -1000;         // the gain of the radio now, for the level of the tuners (#336)
         private ulong _clipped_before;
         private DateTime _overload_until = DateTime.MinValue;
 
@@ -435,9 +441,24 @@ namespace opentuner.MediaSources.WbSdr
             {
                 // for the calibration of the frequency (#325): where the carrier is, in Hz
                 _offset_logged[c] = DateTime.UtcNow;
-                Log.Debug("WB SDR: tuner " + (c + 1) + " carrier offset " + status.carrier_offset_hz.ToString("N0") + " Hz at " + _frequency[c] + " kHz, " + _symbol_rate[c] + " kS, MER " + mer.ToString("N1") + " dB");
+                Log.Debug("WB SDR: tuner " + (c + 1) + " carrier offset " + status.carrier_offset_hz.ToString("N0") + " Hz at " + _frequency[c] + " kHz, " + _symbol_rate[c] + " kS, MER " + mer.ToString("N1") + " dB, measured SR (raw) " + status.measured_symbol_rate.ToString("N1"));
             }
             group.UpdateValue("symbol_rate", _symbol_rate[c] > 0 ? _symbol_rate[c] + " KS" : "-");
+            // measured by the receiver from the spectrum of the signal (#336), only while locked
+            group.UpdateValue("measured_sr", locked && status.measured_symbol_rate > 0 ? (status.measured_symbol_rate / 1000.0).ToString("N1") + " KS" : "-");
+            group.UpdateValue("null_packets", locked ? _null_percent[c] + "%" : "-");
+            // the power of the channel at the converter less the gain of the radio: the level at the input of the radio in dB (no
+            // correction for LNB and cable yet), the bit error rate before the error correction
+            // and the same per MHz of symbol rate: signals of different symbol rates are then comparable (equally high in the spectrum, equal value)
+            string input_level = "-";
+            if (active && status.level_dbfs > -199 && _radio_gain > -999 && _symbol_rate[c] > 0)
+            {
+                double total = status.level_dbfs - _radio_gain;
+                double per_mhz = total - 10.0 * Math.Log10(_symbol_rate[c] / 1000.0);
+                input_level = total.ToString("0.0") + " dB  |  " + per_mhz.ToString("0.0") + " dB/MHz";
+            }
+            group.UpdateValue("rf_input_level", input_level);
+            group.UpdateValue("ber", locked && status.pre_fec_ber >= 0 ? status.pre_fec_ber.ToString("0.0E+0", CultureInfo.InvariantCulture) : "-");
             group.UpdateValue("modcod", modcod);
             group.UpdateValue("service_name", service);
             group.UpdateValue("service_name_provider", provider);
