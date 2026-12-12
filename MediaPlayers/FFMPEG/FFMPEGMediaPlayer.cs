@@ -42,6 +42,8 @@ namespace opentuner.MediaPlayers.FFMPEG
             config = new Config();
             config.Video.BackColor = System.Windows.Media.Colors.Black;
             config.Demuxer.AllowTimeouts = false;
+            // teletext or other subtitles of a station must not appear over the picture on their own (#342)
+            config.Subtitles.Enabled = false;
             
             config.Player.MinBufferDuration = TimeSpan.FromSeconds(1.5).Ticks;
             config.Decoder.MaxAudioFrames = 40;
