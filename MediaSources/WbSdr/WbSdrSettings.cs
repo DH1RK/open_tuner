@@ -25,6 +25,15 @@ namespace opentuner.MediaSources.WbSdr
         public opentuner.MediaSources.Minitiouner.MemorySlot[] Memory = new opentuner.MediaSources.Minitiouner.MemorySlot[MemorySlots];
         public const int MemorySlots = 7;
 
+        // PID choice per tuner (Special tab): automatic = the whole stream reaches the player, else only the video and audio PID typed in
+        public int[] DvbMode = new int[] { 0, 0, 0, 0 };      // per tuner: 0 Auto, 1 DVB-S only, 2 DVB-S2 only (Special tab)
+        public bool[] PidAuto = new bool[] { true, true, true, true };
+        public int[] VideoPid = new int[4];
+        public int[] AudioPid = new int[4];
+
+        // PID memories P1 .. P7, the same for all tuners
+        public opentuner.MediaSources.Minitiouner.PidSlot[] PidMemory = new opentuner.MediaSources.Minitiouner.PidSlot[MemorySlots];
+
         public uint[] DefaultVolume = new uint[] { 50, 50, 50, 50 };
         public int[] DefaultBalance = new int[] { 0, 0, 0, 0 };   // -100 left .. 0 centre .. +100 right (#257)
         public bool[] DefaultMuted = new bool[] { true, true, true, true };

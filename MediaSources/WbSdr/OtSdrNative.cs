@@ -14,7 +14,7 @@ namespace opentuner.MediaSources.WbSdr
     // PlutoSDR compatible radio. The DLL and the libraries it needs are in the otsdr\ folder next to the program.
     internal static class OtSdrNative
     {
-        public const int ApiVersion = 3;
+        public const int ApiVersion = 4;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -102,6 +102,10 @@ namespace opentuner.MediaSources.WbSdr
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ots_get_radio_status(IntPtr receiver, ref RadioStatus status);
+
+        // the standard a channel searches: 0 automatic, 1 DVB-S only, 2 DVB-S2 only; takes effect at once and stays for the channels set up later (#336)
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ots_set_standard(IntPtr receiver, int channel, int standard);
 
         // changes the gain while the receiver runs: gain_db >= 0 by hand, below 0 the AGC of the radio (#325)
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

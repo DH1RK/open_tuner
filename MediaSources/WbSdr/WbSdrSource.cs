@@ -175,6 +175,7 @@ namespace opentuner.MediaSources.WbSdr
                 _ts_threads[c] = new TSThread(_player_ts[c], () => _received_ts[tuner].Clear(),
                     (ref byte[] data, ref uint data_read) => ReadTS(tuner, data, ref data_read), "WB SDR TS" + c);
                 new Thread(_ts_threads[c].worker_thread) { IsBackground = true }.Start();
+                ApplyPidFilter(c);
 
                 // TS parser for the TS Info tab (the service name itself comes from the receiver library)
                 _ts_parsers[c] = new TSParserThread(ts_status =>
@@ -301,6 +302,7 @@ namespace opentuner.MediaSources.WbSdr
 
             // the tuner is set off by the correction of the reference (ppm of the tuner frequency); the displayed frequency stays the nominal one
             double correction_hz = _settings.FreqCorrectionPpm * ((double)frequency - _settings.LnbOffset) / 1000.0;
+            OtSdrNative.ots_set_standard(_receiver, device, StandardHint(device, frequency));
             int result = OtSdrNative.ots_set_channel(_receiver, device, frequency * 1000.0 + correction_hz, symbol_rate * 1000.0);
             _refused[device] = null;
 
@@ -312,6 +314,16 @@ namespace opentuner.MediaSources.WbSdr
             }
 
             UpdateTuner(device);
+        }
+
+        // The standard the receiver searches: Auto looks for both, except in the wideband range of QO-100 (10491 to 10499.5 MHz) where only DVB-S2 is sent
+        private int StandardHint(int device, uint frequency)
+        {
+            int mode = _settings.DvbMode != null && _settings.DvbMode.Length > device ? _settings.DvbMode[device] : 0;
+            if (mode == 1 || mode == 2)
+                return mode;
+
+            return frequency >= 10491000 && frequency <= 10499500 ? 2 : 0;
         }
 
         public override long GetFrequency(int device, bool offset_included)

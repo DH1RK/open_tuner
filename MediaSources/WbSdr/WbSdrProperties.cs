@@ -197,11 +197,16 @@ namespace opentuner.MediaSources.WbSdr
             for (int c = 0; c < Tuners; c++)      // the view stacks itself by the order of creation: first tuner on top
             {
                 int tuner = c;
-                var view = new FrequencyTunerView("Tuner " + (c + 1), _special_pages[c / 2], false, true, true, false, false);
+                var view = new FrequencyTunerView("Tuner " + (c + 1), _special_pages[c / 2], false, true, true, true, false, true);
                 view.FrequencySelected += frequency => TuneByDigits(tuner, frequency, 0);
                 view.SymbolRateSelected += rate => TuneByDigits(tuner, 0, rate);
                 view.MemoryRecall += slot => RecallMemory(tuner, slot);
                 view.MemoryStore += slot => StoreMemory(tuner, slot);
+                view.DvbModeSelected += mode => SetDvbMode(tuner, mode);
+                view.SetDvbMode((byte)(_settings.DvbMode != null && _settings.DvbMode.Length > c ? _settings.DvbMode[c] : 0));
+                view.PidChoiceChanged += (auto, video, audio) => { if (SetPidChoice(tuner, auto, video, audio)) RestartVideo(tuner); };
+                view.PidMemoryStore += (slot, video, audio) => StorePidMemory(slot, video, audio);
+                view.PidMemoryRecall += slot => { if (RecallPidMemory(tuner, slot)) RestartVideo(tuner); };
                 view.TrimChanged += (capture, correction) => SetFrequencyCorrection(correction);
                 view.SetTrim(0, _settings.FreqCorrectionPpm);
                 _frequency_views[c] = view;
@@ -209,6 +214,8 @@ namespace opentuner.MediaSources.WbSdr
                 view.SetRequestedRate(_settings.DefaultSR[c]);
             }
             ShowMemories();
+            ShowPidChoices();
+            ShowPidMemories();
 
             // the SDR has one line here, everything else is in the live window (right click, or Source Settings): more room for the tuners
             _source_properties = new DynamicPropertyGroup("SDR", _parent);
@@ -240,6 +247,179 @@ namespace opentuner.MediaSources.WbSdr
 
             SetFrequency(tuner, satellite, rate, true);
             RaiseTunedByUser(tuner, satellite, rate);
+        }
+
+        // DVB mode of one tuner (Auto, DVB-S only, DVB-S2 only): remembered, and the tuner starts again with it
+        private void SetDvbMode(int tuner, byte mode)
+        {
+            if (_settings.DvbMode == null || _settings.DvbMode.Length < Tuners)
+                _settings.DvbMode = new int[Tuners];
+
+            if (_settings.DvbMode[tuner] == mode)
+                return;
+
+            _settings.DvbMode[tuner] = mode;
+            _settingsManager.SaveSettings(_settings);
+            Log.Information("WB SDR: DVB mode tuner " + (tuner + 1) + ": " + (mode == 1 ? "DVB-S" : mode == 2 ? "DVB-S2" : "Auto"));
+
+            // the channel is set up again with it
+            if (_symbol_rate[tuner] > 0)
+                Tune(tuner, _frequency[tuner], _symbol_rate[tuner]);
+        }
+
+        // ---- PID choice and PID memories (Special tab) ----
+        // The choice of one tuner goes to the PID filter in front of its media player (the recorder, the UDP stream and the analysis keep the whole stream).
+        private void ApplyPidFilter(int tuner)
+        {
+            TsPidFilter filter = _ts_threads?[tuner]?.PlayerFilter;
+            if (filter == null)
+                return;
+
+            filter.Learn = true;   // PAT and PMTs are read in the automatic mode too
+
+            if (_settings.PidAuto == null || _settings.PidAuto.Length <= tuner || _settings.PidAuto[tuner])
+                filter.SetAutomatic();
+            else
+                filter.SetManual(PidAt(_settings.VideoPid, tuner), PidAt(_settings.AudioPid, tuner));
+        }
+
+        private static int PidAt(int[] pids, int tuner)
+        {
+            return pids != null && pids.Length > tuner ? pids[tuner] : 0;
+        }
+
+        // The video and audio PIDs the analysis found in the stream of each tuner (set about once a second by UpdateFoundPids).
+        private readonly HashSet<int>[] _found_pid_sets = new HashSet<int>[] { new HashSet<int>(), new HashSet<int>(), new HashSet<int>(), new HashSet<int>() };
+        private readonly long[] _pid_scan_ticks = new long[Tuners];
+
+        private HashSet<int> PidsReachingPlayer(int tuner, bool auto, int video_pid, int audio_pid)
+        {
+            if (auto)
+                return new HashSet<int>(_found_pid_sets[tuner]);
+
+            var pids = new HashSet<int>();
+            if (video_pid > 0) pids.Add(video_pid);
+            if (audio_pid > 0) pids.Add(audio_pid);
+            return pids;
+        }
+
+        // A new PID choice: remembered, applied to the filter. true if what reaches the media player changes by it, so that the video has to start again.
+        private bool SetPidChoice(int tuner, bool auto, int video_pid, int audio_pid)
+        {
+            bool old_auto = _settings.PidAuto == null || _settings.PidAuto.Length <= tuner || _settings.PidAuto[tuner];
+            bool changes_stream = !PidsReachingPlayer(tuner, old_auto, PidAt(_settings.VideoPid, tuner), PidAt(_settings.AudioPid, tuner))
+                .SetEquals(PidsReachingPlayer(tuner, auto, video_pid, audio_pid));
+
+            if (_settings.PidAuto == null || _settings.PidAuto.Length < Tuners)
+                _settings.PidAuto = new bool[] { true, true, true, true };
+            if (_settings.VideoPid == null || _settings.VideoPid.Length < Tuners)
+                _settings.VideoPid = new int[Tuners];
+            if (_settings.AudioPid == null || _settings.AudioPid.Length < Tuners)
+                _settings.AudioPid = new int[Tuners];
+
+            _settings.PidAuto[tuner] = auto;
+            _settings.VideoPid[tuner] = video_pid;
+            _settings.AudioPid[tuner] = audio_pid;
+            Log.Information("WB SDR: PID choice tuner " + (tuner + 1) + ": " + (auto ? "automatic" : "video " + video_pid + ", audio " + audio_pid) + (changes_stream ? "" : " (the stream stays as it is)"));
+            _settingsManager.SaveSettings(_settings);
+            ApplyPidFilter(tuner);
+            return changes_stream;
+        }
+
+        // the video is stopped and starts again with the next status poll while the tuner is locked (the recorder and the UDP stream go on)
+        private void RestartVideo(int tuner)
+        {
+            if (!_playing[tuner])
+                return;
+
+            _playing[tuner] = false;
+            _videoChangeCB?.Invoke(tuner + 1, false);
+        }
+
+        private void ShowPidChoices()
+        {
+            for (int tuner = 0; tuner < Tuners; tuner++)
+            {
+                bool auto = _settings.PidAuto == null || _settings.PidAuto.Length <= tuner || _settings.PidAuto[tuner];
+                _frequency_views[tuner]?.SetPidChoice(auto, PidAt(_settings.VideoPid, tuner), PidAt(_settings.AudioPid, tuner));
+            }
+        }
+
+        private PidSlot PidMemoryAt(int slot)
+        {
+            if (_settings.PidMemory == null || slot < 0 || slot >= _settings.PidMemory.Length || slot >= WbSdrSettings.MemorySlots)
+                return null;
+
+            PidSlot memory = _settings.PidMemory[slot];
+            return memory != null && memory.Used ? memory : null;
+        }
+
+        private string PidMemoryText(int slot)
+        {
+            PidSlot memory = PidMemoryAt(slot);
+            return memory == null ? "empty" : "video PID " + memory.VideoPid + ", audio PID " + memory.AudioPid;
+        }
+
+        private void ShowPidMemories()
+        {
+            for (int tuner = 0; tuner < Tuners; tuner++)
+                for (int slot = 0; slot < WbSdrSettings.MemorySlots; slot++)
+                    _frequency_views[tuner]?.SetPidMemory(slot, PidMemoryAt(slot) != null, PidMemoryText(slot));
+        }
+
+        private void StorePidMemory(int slot, int video_pid, int audio_pid)
+        {
+            if (slot < 0 || slot >= WbSdrSettings.MemorySlots)
+                return;
+
+            if (_settings.PidMemory == null || _settings.PidMemory.Length < WbSdrSettings.MemorySlots)
+            {
+                var memory = new PidSlot[WbSdrSettings.MemorySlots];
+                if (_settings.PidMemory != null)
+                    Array.Copy(_settings.PidMemory, memory, _settings.PidMemory.Length);
+                _settings.PidMemory = memory;
+            }
+
+            _settings.PidMemory[slot] = new PidSlot { Used = true, VideoPid = video_pid, AudioPid = audio_pid };
+            Log.Information("WB SDR: PID memory P" + (slot + 1) + " stored: " + PidMemoryText(slot));
+            _settingsManager.SaveSettings(_settings);
+            ShowPidMemories();
+        }
+
+        // switches the tuner to the manual PID choice with the PIDs of the memory, false if the memory is empty or what reaches the player does not change
+        private bool RecallPidMemory(int tuner, int slot)
+        {
+            PidSlot memory = PidMemoryAt(slot);
+            if (memory == null)
+                return false;
+
+            Log.Information("WB SDR: PID memory P" + (slot + 1) + " recalled to tuner " + (tuner + 1) + ": " + PidMemoryText(slot));
+            bool changes_stream = SetPidChoice(tuner, false, memory.VideoPid, memory.AudioPid);
+            ShowPidChoices();
+            return changes_stream;
+        }
+
+        // the video and audio PIDs of the stream for the PID row of the Special tab, about once a second
+        private void UpdateFoundPids(int tuner)
+        {
+            long now = Environment.TickCount64;
+            if (now - _pid_scan_ticks[tuner] < 1000 || _ts_parsers[tuner] == null)
+                return;
+
+            _pid_scan_ticks[tuner] = now;
+
+            var video = new List<int>();
+            var audio = new List<int>();
+            foreach (TSPidInfo pid in _ts_parsers[tuner].Analyzer.Get().Pids ?? new TSPidInfo[0])
+            {
+                if (pid.Category == 1)
+                    video.Add(pid.Pid);
+                else if (pid.Category == 2)
+                    audio.Add(pid.Pid);
+            }
+
+            _found_pid_sets[tuner] = new HashSet<int>(video.Concat(audio));
+            _frequency_views[tuner]?.SetFoundPids(video, audio);
         }
 
         // The correction of the reference in ppm (all tuners share the radio): every active tuner is tuned again, the sliders of the other tuners follow
@@ -597,6 +777,9 @@ namespace opentuner.MediaSources.WbSdr
                 input_level = total.ToString("0.0") + " dB  |  " + per_mhz.ToString("0.0") + " dB/MHz";
             }
             group.UpdateValue("rf_input_level", input_level);
+
+            if (locked)
+                UpdateFoundPids(c);
 
             // the Special tab: the carrier offset, frequency found, derotator and the trace. The range is only the scale of the bar and the trace.
             if (_frequency_views[c] != null)

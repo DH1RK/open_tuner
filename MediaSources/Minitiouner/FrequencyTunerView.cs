@@ -104,14 +104,15 @@ namespace opentuner.MediaSources.Minitiouner
 
         // capture_range = false: for a source whose derotator range cannot be changed while it runs (Longmynd takes it only at its start)
         // entry = true: frequency and symbol rate can be entered digit by digit (MiniTiouner)
-        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry) : this(title, parent, capture_range, entry, true, true, true)
+        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry) : this(title, parent, capture_range, entry, true, true, true, true)
         {
         }
 
         // instruments = false: no derotator, carrier trace, tuning trim and found / offset lines, for a source without them (WB SDR, #336)
         // pid_filter = false: no PID choice and PID memories, for a source that has no PID filter
-        // chip_lines = false: no AGC2 line and no DVB mode / FEC mode / Wide scan row, for a source without that demodulator chip
-        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry, bool instruments, bool pid_filter, bool chip_lines)
+        // chip_lines = false: no AGC2 line and no FEC mode / Wide scan, for a source without that demodulator chip
+        // dvb_mode = false: no DVB mode (Auto / DVB-S / DVB-S2) either
+        public FrequencyTunerView(string title, Control parent, bool capture_range, bool entry, bool instruments, bool pid_filter, bool chip_lines, bool dvb_mode)
         {
             _group = new CustomGroupBox();
             _group.Dock = DockStyle.Top;
@@ -250,9 +251,9 @@ namespace opentuner.MediaSources.Minitiouner
                 }
                 _group.Controls.Add(BuildMemoryRows());
                 _memory_row.SizeChanged += (s, e) => _fit_height();
-                if (chip_lines)
+                if (chip_lines || dvb_mode)
                 {
-                    _group.Controls.Add(BuildModeRow(rate_tips));
+                    _group.Controls.Add(BuildModeRow(rate_tips, chip_lines));
                     _mode_row.SizeChanged += (s, e) => _fit_height();
                 }
             }
@@ -540,7 +541,7 @@ namespace opentuner.MediaSources.Minitiouner
             return group;
         }
 
-        private Control BuildModeRow(ToolTip tips)
+        private Control BuildModeRow(ToolTip tips, bool chip_options)
         {
             // in a narrow tab the groups wrap into a second line and the row grows, like the rate buttons
             var row = new FlowLayoutPanel();
@@ -576,7 +577,9 @@ namespace opentuner.MediaSources.Minitiouner
             _mode_auto.Checked = true;
             row.Controls.Add(dvb);
 
-            // FEC mode
+            // FEC mode and Wide scan: only with the demodulator chip
+            if (chip_options)
+            {
             FlowLayoutPanel fec = RadioGroup("FEC mode:", 80);
             _fec_auto.Text = "Auto";
             _fec_manual.Text = "Manual";
@@ -619,6 +622,7 @@ namespace opentuner.MediaSources.Minitiouner
             tips.SetToolTip(_wide_scan, "SR Wide scan: how far from the set symbol rate the demodulator searches for the symbol rate (not for the carrier frequency, that is the derotator). " +
                                         "Off (the default): +-5 %, as in MiniTioune. On: from half to one and a half times the set rate. Switching it tunes again.");
             row.Controls.Add(_wide_scan);
+            }
 
             _mode_row = row;
             return row;
