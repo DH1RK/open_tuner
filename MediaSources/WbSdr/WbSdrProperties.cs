@@ -38,6 +38,7 @@ namespace opentuner.MediaSources.WbSdr
         private readonly Panel[] _tsinfo_pages = new Panel[Tuners / TunersPerPage];
 
         private System.Windows.Forms.Timer _status_timer;
+        private readonly DateTime[] _offset_logged = new DateTime[WbSdrSource.Tuners];     // when the carrier offset of a tuner was last written to the log (#325)
         private const int StatusIntervalMs = 250;
         private const int UnlockedPolls = 6;    // the video only stops after this many status polls without a lock
 
@@ -165,13 +166,12 @@ namespace opentuner.MediaSources.WbSdr
                 _tsinfo_views[c] = new TsInfoTunerView("Tuner " + (c + 1), _tsinfo_pages[c / TunersPerPage], () => _ts_parsers[tuner]);
             }
 
-            _source_properties = new DynamicPropertyGroup("SDR Properties", _parent);
+            // the SDR has one line here, everything else is in the live window (right click, or Source Settings): more room for the tuners
+            _source_properties = new DynamicPropertyGroup("SDR", _parent);
             _source_properties.setID(99);
-            _source_properties.AddItem("sdr_address", "SDR Address");
-            _source_properties.AddItem("sdr_capture", "Capture");
-            _source_properties.AddItem("sdr_range", "Range");
-            _source_properties.AddItem("sdr_state", "State");
-            _source_properties.AddItem("sdr_lost", "Lost Samples");
+            var sdrMenu = new ContextMenuStrip();
+            AddMenuItem(sdrMenu, "SDR Live...", ShowLive);
+            _source_properties.AddItem("sdr_line", "SDR Input", sdrMenu);
 
             ShowTunerPair(0);
 
@@ -285,14 +285,95 @@ namespace opentuner.MediaSources.WbSdr
 
             double half_width_khz = radio.sample_rate / 2000.0;
             string note = OtSdrNative.Text(radio.note);
+            bool receiving = radio.receiving == 1;
+            bool automatic = _settings.Gain < 0;
 
-            _source_properties.UpdateValue("sdr_address", _settings.SdrAddress);
-            _source_properties.UpdateValue("sdr_capture", (radio.sample_rate / 1e6).ToString("0.#") + " MS/s, " + radio.sample_bits + " bit");
-            _source_properties.UpdateValue("sdr_range", ((_settings.CenterFrequency - half_width_khz) / 1000.0).ToString("N1") + " - " +
-                ((_settings.CenterFrequency + half_width_khz) / 1000.0).ToString("N1") + " MHz");
-            _source_properties.UpdateValue("sdr_state", note.Length > 0 ? note : radio.receiving == 1 ? "Receiving" : "No samples");
-            _source_properties.UpdateColor("sdr_state", radio.receiving == 1 ? Color.PaleGreen : Color.PaleVioletRed);
-            _source_properties.UpdateValue("sdr_lost", radio.lost_samples.ToString("N0"));
+            // the level of the input (#325): the largest sample of the last second in dB below full scale. The converter is overloaded when
+            // samples reach full scale: that is shown for a few seconds after the last one, a clipped signal does not decode.
+            if (radio.clipped_samples > _clipped_before)
+                _overload_until = DateTime.UtcNow.AddSeconds(3);
+            _clipped_before = radio.clipped_samples;
+            bool overload = DateTime.UtcNow < _overload_until;
+            bool high = radio.peak_dbfs > -3;
+            bool low = radio.peak_dbfs <= -40 && radio.peak_dbfs > -199;
+
+            string level = "-";
+            if (radio.peak_dbfs > -199)
+            {
+                level = radio.peak_dbfs.ToString("0.0") + " dBFS";
+                if (overload)
+                    level += " - OVERLOAD, " + radio.clipped_samples.ToString("N0") + " clipped";
+                else if (high)
+                    level += " - high, lower the gain";
+                else if (low)
+                    level += " - low, raise the gain";
+            }
+            Color level_color = overload ? Color.PaleVioletRed : high ? Color.Orange : low ? Color.Khaki : Color.PaleGreen;
+            string gain = radio.gain_db > -999 ? radio.gain_db.ToString("0") + " dB" : "-";
+            string capture = (radio.sample_rate / 1e6).ToString("0.#") + " MS/s, " + radio.sample_bits + " bit";
+
+            // the line of the Properties
+            string line = (radio.sample_rate / 1e6).ToString("0.#") + " MS/s | " + gain + (automatic ? " AGC" : "") + " | " + (radio.peak_dbfs > -199 ? radio.peak_dbfs.ToString("0") + " dBFS" : "-");
+            if (overload)
+                line += " | OVERLOAD";
+            else if (!receiving)
+                line += " | no samples";
+            _source_properties.UpdateValue("sdr_line", line);
+            _source_properties.UpdateColor("sdr_line", !receiving || overload ? Color.PaleVioletRed : high ? Color.Orange : Color.PaleGreen);
+
+            if (_live_form != null && !_live_form.IsDisposed)
+            {
+                _live_form.ShowStatus(new WbSdrLiveInfo
+                {
+                    Address = _settings.SdrAddress,
+                    Capture = capture,
+                    Range = ((_settings.CenterFrequency - half_width_khz) / 1000.0).ToString("N1") + " - " + ((_settings.CenterFrequency + half_width_khz) / 1000.0).ToString("N1") + " MHz",
+                    State = note.Length > 0 ? note : receiving ? "Receiving" : "No samples",
+                    StateColor = receiving ? Color.PaleGreen : Color.PaleVioletRed,
+                    Gain = gain + (automatic ? " (AGC)" : " (manual)"),
+                    Level = level,
+                    LevelColor = level_color,
+                    Lost = radio.lost_samples.ToString("N0"),
+                    GainMin = (int)Math.Round(radio.gain_min_db),
+                    GainMax = (int)Math.Round(radio.gain_max_db),
+                    Automatic = automatic,
+                    MerValid = (bool[])_mer_locked.Clone(),
+                    Mer = (double[])_mer_now.Clone(),
+                    ManualGain = _settings.Gain >= 0 ? _settings.Gain : (radio.gain_db > -999 ? (int)Math.Round(radio.gain_db) : 28)
+                });
+            }
+        }
+
+        private readonly bool[] _mer_locked = new bool[Tuners];     // for the trace of the live window (#325)
+        private readonly double[] _mer_now = new double[Tuners];
+        private ulong _clipped_before;
+        private DateTime _overload_until = DateTime.MinValue;
+
+        // the window with the state of the SDR and the gain (#325), one at a time
+        private WbSdrLiveForm _live_form;
+
+        private void ShowLive()
+        {
+            if (_parent == null || _receiver == IntPtr.Zero)
+                return;
+
+            if (_live_form != null && !_live_form.IsDisposed)
+            {
+                _live_form.Activate();
+                return;
+            }
+
+            _live_form = new WbSdrLiveForm(SetGain, ShowSettingsDialog);
+            _live_form.FormClosed += (sender, e) => _live_form = null;
+            _live_form.FormClosing += (sender, e) =>
+            {
+                _settings.LiveOffsetX = _live_form.OffsetToAnchor.X;
+                _settings.LiveOffsetY = _live_form.OffsetToAnchor.Y;
+                _settingsManager.SaveSettings(_settings);
+            };
+            _live_form.Show(_parent.FindForm());
+            _live_form.Place(_parent.PointToScreen(new Point(_parent.Width, 50)), _settings.LiveOffsetX, _settings.LiveOffsetY);
+            UpdateRadio();
         }
 
         private void UpdateTuner(int c)
@@ -350,6 +431,12 @@ namespace opentuner.MediaSources.WbSdr
             group.UpdateValue("cn_needed", double.IsNaN(needed) ? "-" : needed.ToString("N1") + " dB [D " + margin.ToString("N1") + "]");
             group.UpdateValue("frequency", _frequency[c].ToString("#,##0") + "  (" + GetFrequency(c, false).ToString("#,##0") + ") kHz");
             group.UpdateValue("carrier_offset", locked ? (status.carrier_offset_hz / 1000.0).ToString("N1") + " kHz" : "-");
+            if (locked && (DateTime.UtcNow - _offset_logged[c]).TotalSeconds >= 5)
+            {
+                // for the calibration of the frequency (#325): where the carrier is, in Hz
+                _offset_logged[c] = DateTime.UtcNow;
+                Log.Debug("WB SDR: tuner " + (c + 1) + " carrier offset " + status.carrier_offset_hz.ToString("N0") + " Hz at " + _frequency[c] + " kHz, " + _symbol_rate[c] + " kS, MER " + mer.ToString("N1") + " dB");
+            }
             group.UpdateValue("symbol_rate", _symbol_rate[c] > 0 ? _symbol_rate[c] + " KS" : "-");
             group.UpdateValue("modcod", modcod);
             group.UpdateValue("service_name", service);
@@ -373,6 +460,8 @@ namespace opentuner.MediaSources.WbSdr
             _last_service_name[c] = service;
             _last_service_provider[c] = provider;
             _last_mer[c] = locked ? mer.ToString("0.0", CultureInfo.InvariantCulture) : "";
+            _mer_locked[c] = locked;
+            _mer_now[c] = mer;
             _last_margin[c] = double.IsNaN(needed) ? "" : margin.ToString("0.0", CultureInfo.InvariantCulture);
 
             var source_data = new OTSourceData();

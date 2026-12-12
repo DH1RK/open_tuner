@@ -17,7 +17,6 @@ namespace opentuner.MediaSources.WbSdr
         private readonly NumericUpDown numericLnbOffset = NewNumber(0, 30000000);
         private readonly NumericUpDown numericCenterFrequency = NewNumber(70000, 30000000);
         private readonly ComboBox comboCaptureMode = new ComboBox();
-        private readonly NumericUpDown numericGain = NewNumber(-1, 73);
         private readonly CheckBox checkUseGpu = new CheckBox();
         private readonly NumericUpDown[] numericTunerFrequency = new NumericUpDown[WbSdrSource.Tuners];
         private readonly NumericUpDown[] numericTunerSymbolRate = new NumericUpDown[WbSdrSource.Tuners];
@@ -60,9 +59,6 @@ namespace opentuner.MediaSources.WbSdr
             comboCaptureMode.SelectedIndex = Math.Max(0, Math.Min(WbSdrSource.CaptureModes.Length - 1, _settings.CaptureMode));
             AddRow(layout, "Capture", comboCaptureMode);
 
-            numericGain.ThousandsSeparator = false;
-            numericGain.Value = Limit(numericGain, _settings.Gain);
-            AddRow(layout, "Gain (dB, -1 = automatic)", numericGain);
 
             checkUseGpu.Text = "Error correction on the graphics card";
             checkUseGpu.AutoSize = true;
@@ -124,7 +120,6 @@ namespace opentuner.MediaSources.WbSdr
             _settings.LnbOffset = (uint)numericLnbOffset.Value;
             _settings.CenterFrequency = (uint)numericCenterFrequency.Value;
             _settings.CaptureMode = comboCaptureMode.SelectedIndex;
-            _settings.Gain = (int)numericGain.Value;
             _settings.UseGpu = checkUseGpu.Checked;
 
             for (int tuner = 0; tuner < WbSdrSource.Tuners; tuner++)
