@@ -66,7 +66,12 @@ namespace opentuner.MediaSources.Minitiouner
 
         // chip_registers = false: for a source without register access (Longmynd). Then the register lamps (DSTATUS, DSTATUS2,
         // PDELSTATUS), the Carrier Lock and SR Lock gauges, LDPC iterations, noise, refresh time and TS bit rate are left out.
-        public ExpertTunerView(string title, Control parent, bool chip_registers)
+        public ExpertTunerView(string title, Control parent, bool chip_registers) : this(title, parent, chip_registers, false)
+        {
+        }
+
+        // iterations_bar = true: without the chip registers the LDPC iterations are shown too (UpdateBasic with ldpc_iterations)
+        public ExpertTunerView(string title, Control parent, bool chip_registers, bool iterations_bar)
         {
             _title = title;
 
@@ -189,6 +194,14 @@ namespace opentuner.MediaSources.Minitiouner
             {
                 ldpc_row.Controls.Add(_ldpc_bar, 0, 0);
                 ldpc_row.Controls.Add(_ldpc_errors_bar, 1, 0);
+            }
+            else if (iterations_bar)
+            {
+                ldpc_row.Controls.Add(_ldpc_bar, 0, 0);
+                ldpc_row.Controls.Add(_ldpc_errors_bar, 1, 0);
+                ldpc_row.SetColumnSpan(_ldpc_errors_bar, 2);
+                tips.SetToolTip(_ldpc_bar, "LDPC iterations per frame (recent average): how hard the error correction works, a signal near its limit needs more. Red marker = highest value, held for 3 s");
+                tips.SetToolTip(_ldpc_errors_bar, "Frames that could not be decoded since the last status poll (bar), red marker = highest value, held for 3 s");
             }
             else
             {
@@ -401,13 +414,14 @@ namespace opentuner.MediaSources.Minitiouner
         // dvbs2 / dvbs: the lock; rf_valid false = no level; constellation: the (I, Q) points or null; lock_time_ms: -1 = not locked
         // yet; viterbi_error_rate in 1/100 % (DVB-S only); bch_text: the BCH line.
         public void UpdateBasic(bool dvbs2, bool dvbs, double rf_dbm, bool rf_valid, double mer_db, double cn_needed_db, byte[,] constellation,
-                                double lock_time_ms, uint viterbi_error_rate, uint ldpc_errors, string bch_text, ushort agc2, string lna_text)
+                                double lock_time_ms, uint viterbi_error_rate, uint ldpc_errors, string bch_text, ushort agc2, string lna_text,
+                                string rf_text = null, int ldpc_iterations = -1)
         {
             bool locked = dvbs2 || dvbs;
 
             _constellation.AddSamples(constellation, constellation != null && locked);
             if (rf_valid)
-                _rf_gauge.SetValue(rf_dbm, rf_dbm.ToString("F2") + " dBm");
+                _rf_gauge.SetValue(rf_dbm, rf_text ?? rf_dbm.ToString("F2") + " dBm");
             else
                 _rf_gauge.SetValue(-110, "-");
 
@@ -428,11 +442,13 @@ namespace opentuner.MediaSources.Minitiouner
             SetText(_lock_time_label, "Lock Time:  " + LockTimeText(lock_time_ms));
             int errors = (int)Math.Min(ldpc_errors, 65535u);
             _ldpc_errors_bar.SetValue(dvbs2, errors, errors);
+            if (ldpc_iterations >= 0)
+                _ldpc_bar.SetValue(dvbs2, ldpc_iterations, ldpc_iterations);
             SetText(_verror_label, dvbs
                 ? "VERROR (Viterbi):  " + (viterbi_error_rate / 100.0).ToString("N2") + " %"
                 : "VERROR (Viterbi):  -   (DVB-S only)");
-            SetText(_agc_label, "AGC2  " + agc2);
-            SetText(_lna_label, "LNA  " + lna_text);
+            SetText(_agc_label, agc2 == ushort.MaxValue ? "" : "AGC2  " + agc2);
+            SetText(_lna_label, agc2 == ushort.MaxValue ? "" : "LNA  " + lna_text);
             SetText(_bch_label, locked ? bch_text : "BCH:  -");
         }
 
