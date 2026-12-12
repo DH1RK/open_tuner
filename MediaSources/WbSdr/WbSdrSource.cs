@@ -94,13 +94,44 @@ namespace opentuner.MediaSources.WbSdr
             return "SDR " + _settings.SdrAddress;
         }
 
+        // connected: the live window of the SDR (it has a button for the settings), else the settings
         public override void ShowSettings()
+        {
+            if (_receiver != IntPtr.Zero)
+                ShowLive();
+            else
+                ShowSettingsDialog();
+        }
+
+        private void ShowSettingsDialog()
         {
             using (var settingsForm = new WbSdrSettingsForm(_settings))
             {
                 if (settingsForm.ShowDialog() == DialogResult.OK)
                     _settingsManager.SaveSettings(_settings);
             }
+        }
+
+        // Changes the gain of the radio while the receiver runs (#325): in dB, -1 = the AGC of the radio. false: the radio refused it.
+        internal bool SetGain(int gain)
+        {
+            lock (_receiver_lock)
+            {
+                if (_receiver == IntPtr.Zero)
+                    return false;
+
+                int result = OtSdrNative.ots_set_gain(_receiver, gain >= 0 ? gain : -1);
+                if (result != OtSdrNative.Ok)
+                {
+                    Log.Warning("WB SDR: the gain " + gain + " was refused (" + result + ")");
+                    return false;
+                }
+            }
+
+            _settings.Gain = gain;
+            _settingsManager.SaveSettings(_settings);
+            Log.Information("WB SDR: gain " + (gain >= 0 ? gain + " dB" : "automatic"));
+            return true;
         }
 
         private CaptureMode Capture
@@ -327,6 +358,9 @@ namespace opentuner.MediaSources.WbSdr
             }
 
             SpectrumSetup.ReceiverFeedFactory = null;
+
+            if (_live_form != null && !_live_form.IsDisposed)
+                _live_form.Close();
 
             lock (_receiver_lock)
             {

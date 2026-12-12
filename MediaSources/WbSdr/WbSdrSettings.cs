@@ -12,7 +12,8 @@ namespace opentuner.MediaSources.WbSdr
         public uint CenterFrequency = 10494500;     // kHz, centre of the capture (satellite frequency)
 
         public int CaptureMode = 0;                 // index into WbSdrSource.CaptureModes
-        public int Gain = -1;                       // dB, -1 = automatic (the radio's slow AGC)
+        public int LiveOffsetX, LiveOffsetY;        // the WB SDR Live window against its anchor (top right of the tuner properties), changed by moving it
+        public int Gain = 28;                       // dB, -1 = automatic (the radio's slow AGC); changed live in the WB SDR Live window (#325)
         public bool UseGpu = true;                  // error correction on the graphics card
 
         // per tuner: kHz and kS, a symbol rate of 0 leaves the tuner off

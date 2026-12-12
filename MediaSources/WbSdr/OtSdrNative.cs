@@ -14,7 +14,7 @@ namespace opentuner.MediaSources.WbSdr
     // PlutoSDR compatible radio. The DLL and the libraries it needs are in the otsdr\ folder next to the program.
     internal static class OtSdrNative
     {
-        public const int ApiVersion = 1;
+        public const int ApiVersion = 2;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -46,6 +46,11 @@ namespace opentuner.MediaSources.WbSdr
             public int receiving;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
             public byte[] note;
+            public float peak_dbfs;         // the largest sample of the last second, dB below full scale, -200: none yet
+            public float gain_db;           // what the radio runs at now (its AGC changes it), -1000: not known
+            public float gain_min_db;       // the manual range of the radio, both 0: not known
+            public float gain_max_db;
+            public ulong clipped_samples;   // at or near full scale since the start: the converter is overloaded
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -95,6 +100,10 @@ namespace opentuner.MediaSources.WbSdr
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ots_get_radio_status(IntPtr receiver, ref RadioStatus status);
+
+        // changes the gain while the receiver runs: gain_db >= 0 by hand, below 0 the AGC of the radio (#325)
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ots_set_gain(IntPtr receiver, double gain_db);
 
         // The spectrum of the whole capture in dB (relative to full scale), lowest frequency first (DC in the middle), SpectrumBins values.
         // Returns the number of values, 0 as long as there is no spectrum yet (#334).
