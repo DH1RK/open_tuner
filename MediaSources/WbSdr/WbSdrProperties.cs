@@ -31,6 +31,13 @@ namespace opentuner.MediaSources.WbSdr
         private Panel _tsinfo_panel;
         private readonly TsInfoTunerView[] _tsinfo_views = new TsInfoTunerView[Tuners];
 
+        // "Expert" tab (#336): constellation, MER gauge and the error counts of the receiver, two tuners per page
+        private Panel _expert_panel;
+        private readonly Panel[] _expert_pages = new Panel[Tuners / 2];
+        private readonly ExpertTunerView[] _expert_views = new ExpertTunerView[Tuners];
+        private readonly ulong[] _blocks_bad_before = new ulong[Tuners];
+        private readonly float[] _constellation_buffer = new float[2 * 128];
+
         // "Special" tab (#336): frequency and symbol rate by digits, the symbol rate buttons and the memories, two tuners per page like the others
         private Panel _special_panel;
         private readonly Panel[] _special_pages = new Panel[Tuners / 2];
@@ -63,6 +70,9 @@ namespace opentuner.MediaSources.WbSdr
         {
             var tabs = new List<KeyValuePair<string, Control>>();
 
+            if (_expert_panel != null)
+                tabs.Add(new KeyValuePair<string, Control>("Expert", _expert_panel));
+
             if (_tsinfo_panel != null)
                 tabs.Add(new KeyValuePair<string, Control>("TS Info", _tsinfo_panel));
 
@@ -93,6 +103,7 @@ namespace opentuner.MediaSources.WbSdr
                 _tuner_properties[c]?.SetHighlight(tuner_color);
                 _tsinfo_views[c]?.SetHighlight(tuner_color);
                 _frequency_views[c]?.SetHighlight(tuner_color);
+                _expert_views[c]?.SetHighlight(tuner_color);
             }
         }
 
@@ -106,6 +117,8 @@ namespace opentuner.MediaSources.WbSdr
                     _tsinfo_pages[i].Visible = i == pair;
                 if (_special_pages[i] != null)
                     _special_pages[i].Visible = i == pair;
+                if (_expert_pages[i] != null)
+                    _expert_pages[i].Visible = i == pair;
             }
         }
 
@@ -186,6 +199,17 @@ namespace opentuner.MediaSources.WbSdr
                 _tsinfo_views[c] = new TsInfoTunerView("Tuner " + (c + 1), _tsinfo_pages[c / TunersPerPage], () => _ts_parsers[tuner]);
             }
 
+            // "Expert" tab, built like the TS Info tab (the views stack by the order of creation: the first tuner on top)
+            _expert_panel = new Panel();
+            _expert_panel.Dock = DockStyle.Fill;
+            for (int page = 0; page < _expert_pages.Length; page++)
+            {
+                _expert_pages[page] = NewPairPanel();
+                _expert_panel.Controls.Add(_expert_pages[page]);
+            }
+            for (int c = 0; c < Tuners; c++)
+                _expert_views[c] = new ExpertTunerView("Tuner " + (c + 1), _expert_pages[c / 2], false, true);
+
             // "Special" tab, built like the TS Info tab
             _special_panel = new Panel();
             _special_panel.Dock = DockStyle.Fill;
@@ -247,6 +271,51 @@ namespace opentuner.MediaSources.WbSdr
 
             SetFrequency(tuner, satellite, rate, true);
             RaiseTunedByUser(tuner, satellite, rate);
+        }
+
+        private static bool active_level(OtSdrNative.ChannelStatus status)
+        {
+            return status.active != 0 && status.level_dbfs > -199;
+        }
+
+        // What the Expert tab shows: the receiver reports no chip registers, so the view without them is used (as with Longmynd)
+        private void UpdateExpert(int c, OtSdrNative.ChannelStatus status, bool locked, double cn_needed)
+        {
+            bool dvbs2 = locked && status.standard >= 2;
+            bool dvbs = locked && status.standard == 1;
+
+            // the symbols as signed bytes, unit mean power at 50
+            byte[,] constellation = null;
+            if (locked)
+            {
+                int points = OtSdrNative.ots_get_constellation(_receiver, c, _constellation_buffer, _constellation_buffer.Length / 2);
+                if (points > 0)
+                {
+                    constellation = new byte[points, 2];
+                    for (int n = 0; n < points; n++)
+                    {
+                        constellation[n, 0] = unchecked((byte)(sbyte)Math.Max(-127, Math.Min(127, Math.Round(_constellation_buffer[n * 2] * 50))));
+                        constellation[n, 1] = unchecked((byte)(sbyte)Math.Max(-127, Math.Min(127, Math.Round(_constellation_buffer[n * 2 + 1] * 50))));
+                    }
+                }
+            }
+
+            // frames that could not be decoded since the last poll: the bar of the LDPC errors
+            ulong bad_now = status.blocks_bad;
+            uint bad_new = (uint)Math.Min(65535UL, bad_now >= _blocks_bad_before[c] ? bad_now - _blocks_bad_before[c] : 0);
+            _blocks_bad_before[c] = bad_now;
+
+            string errors = dvbs
+                ? "Reed-Solomon:  corrected " + status.rs_corrected.ToString("N0") + ",  failed " + status.rs_failed.ToString("N0")
+                : "BCH:  fixed or clean " + status.bch_ok.ToString("N0") + ",  bad " + status.bch_bad.ToString("N0");
+
+            // the RF gauge shows the level at the input of the radio (the same as RF Input Level, not calibrated: dB and not dBm), no AGC2 and no LNA
+            bool level_known = active_level(status) && _radio_gain > -999;
+            double level = level_known ? status.level_dbfs - _radio_gain : 0;
+            _expert_views[c].UpdateBasic(dvbs2, dvbs, level, level_known, locked ? status.mer_db : 0, cn_needed, constellation,
+                                         locked ? status.lock_seconds * 1000.0 : -1, status.pre_fec_ber > 0 ? (uint)Math.Min(10000, status.pre_fec_ber * 10000) : 0,
+                                         bad_new, errors, ushort.MaxValue, "-", level_known ? level.ToString("0.0") + " dB" : null,
+                                         locked && dvbs2 ? (int)Math.Round(status.ldpc_iter_avg) : -1);
         }
 
         // DVB mode of one tuner (Auto, DVB-S only, DVB-S2 only): remembered, and the tuner starts again with it
@@ -780,6 +849,10 @@ namespace opentuner.MediaSources.WbSdr
 
             if (locked)
                 UpdateFoundPids(c);
+
+            // the Expert tab: constellation, MER and the counters of the receiver
+            if (_expert_views[c] != null)
+                UpdateExpert(c, status, locked, needed);
 
             // the Special tab: the carrier offset, frequency found, derotator and the trace. The range is only the scale of the bar and the trace.
             if (_frequency_views[c] != null)

@@ -14,7 +14,7 @@ namespace opentuner.MediaSources.WbSdr
     // PlutoSDR compatible radio. The DLL and the libraries it needs are in the otsdr\ folder next to the program.
     internal static class OtSdrNative
     {
-        public const int ApiVersion = 4;
+        public const int ApiVersion = 5;
 
         public const int Ok = 0;
         public const int ErrorArgument = -1;
@@ -80,6 +80,15 @@ namespace opentuner.MediaSources.WbSdr
             public byte[] provider;
             public float pre_fec_ber;       // before the error correction (an estimate), -1: not known
             public float level_dbfs;        // power of the channel in dB below full scale of the converter, -200: none yet
+            public float ldpc_iter_avg;     // DVB-S2: average LDPC iterations per frame
+            public float lock_seconds;      // since the transport stream lock was gained, 0: no lock
+            public ulong blocks_ok;         // FEC frames (DVB-S2) or Reed-Solomon packets (DVB-S) decoded well / badly since the start
+            public ulong blocks_bad;
+            public ulong bch_ok;            // DVB-S2 BCH decoder: frames fixed or clean / not decodable
+            public ulong bch_bad;
+            public ulong rs_corrected;      // DVB-S Reed-Solomon packets that needed a correction / could not be corrected
+            public ulong rs_failed;
+            public ulong ts_packets_bad;    // transport stream packets with the transport error indicator
         }
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -102,6 +111,10 @@ namespace opentuner.MediaSources.WbSdr
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern int ots_get_radio_status(IntPtr receiver, ref RadioStatus status);
+
+        // the recent symbols of a channel after carrier recovery (unit mean power) as interleaved I, Q: the number of points (#336)
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ots_get_constellation(IntPtr receiver, int channel, float[] iq, int max_points);
 
         // the standard a channel searches: 0 automatic, 1 DVB-S only, 2 DVB-S2 only; takes effect at once and stays for the channels set up later (#336)
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
